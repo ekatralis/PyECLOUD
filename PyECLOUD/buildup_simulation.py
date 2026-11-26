@@ -9,7 +9,6 @@ from ._version import __version__
 import pickle
 import numpy as np
 import os
-import cupy as cp
 import time
 
 

@@ -7,10 +7,11 @@
 import numpy as np
 import scipy.io as sio
 import scipy.special as sspe
-import cupy as cp
+from .backend_context import cp
+if cp is not None:
+    from PyPIC.CUDAFiniteDifferences_Staircase_SquareGrid import int_field_cu
 from numpy import array
 from . import int_field_for as iff
-from PyPIC.CUDAFiniteDifferences_Staircase_SquareGrid import int_field_cu
 
 
 def bunch_train4(t, b_spac, t_offs, ppb_vect, sigmaz_vect):

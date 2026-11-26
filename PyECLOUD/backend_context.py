@@ -7,14 +7,22 @@ import functools
 
 import numpy as np
 import numpy.random as np_random
-import cupy as cp
+import scipy.special
+try:
+    import cupy as cp
+    import cupyx.scipy.special
+except ImportError:
+    cp = None
 
 
 class BackendContext(object):
     def __init__(self, use_gpu):
         self.use_gpu = bool(use_gpu)
+        if self.use_gpu and cp is None:
+            raise ImportError('GPU mode requires cupy, which could not be imported.')
         self.array_backend = cp if self.use_gpu else np
         self.random_backend = cp.random if self.use_gpu else np_random
+        self.special = cupyx.scipy.special if self.use_gpu else scipy.special
         self._fused = {}
 
     def to_numpy(self, values):

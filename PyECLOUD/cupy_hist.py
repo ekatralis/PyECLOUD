@@ -5,7 +5,6 @@
 
  
 import cupy as cp
-from line_profiler import profile
 
 def compute_hist_gpu(x_mp, wei_mp, bias_x, Dx, Nxg, hist = None):
 

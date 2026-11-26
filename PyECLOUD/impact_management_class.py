@@ -5,12 +5,12 @@
 
 import numpy as np
 from . import hist_for as histf
-from . import cupy_hist as histcu
 from . import seg_impact as segi
-from . import seg_impact_cupy as segicu
 from scipy.constants import e as qe
-from line_profiler import profile
-from .backend_context import build_backend_context
+from .backend_context import build_backend_context, cp
+if cp is not None:
+    from . import cupy_hist as histcu
+    from . import seg_impact_cupy as segicu
 
 
 def _impact_kinematics_kernel(xp, vx_impact, vy_impact, vz_impact, Norm_x, Norm_y, mass):
@@ -165,8 +165,6 @@ class impact_management(object):
 
     def _to_numpy(self, values):
         return self.backend_context.to_numpy(values)
-        
-    @profile
     def backtrack_and_second_emiss(self, old_pos, MP_e, tt_curr=None):
         use_gpu = self.use_gpu
         xp = self.array_backend

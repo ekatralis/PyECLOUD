@@ -6,7 +6,7 @@
 import numpy as np
 from scipy.constants import epsilon_0
 from scipy.constants import e as qe
-import cupy as cp
+from .backend_context import cp
 
 na = lambda x: np.array([x])
 

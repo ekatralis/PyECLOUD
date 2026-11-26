@@ -6,9 +6,9 @@
 import math
 import numpy as np
 from .boris_cython import boris_step_multipole
-from .boris_cupy_function import boris_c_cupy
-from line_profiler import profile
-import cupy as cp
+from .backend_context import cp
+if cp is not None:
+    from .boris_cupy_function import boris_c_cupy
 
 # Cache compiled kernels so we don’t recompile on every call
 _BORIS_KERNELS = {}
@@ -223,8 +223,6 @@ def _get_boris_kernel(dtype):
     if name not in _BORIS_KERNELS:
         _BORIS_KERNELS[name] = cp.RawKernel(src, name, options=('--std=c++11',), backend='nvrtc')
     return _BORIS_KERNELS[name]
-
-@profile
 def boris_c_gpu(
     N_sub_steps, Dtt,
     B_field, B_skew,
@@ -305,8 +303,6 @@ def boris_c_gpu(
     # Optional: cp.cuda.runtime.deviceSynchronize()
 
     return xn1, yn1, zn1, vxn1, vyn1, vzn1
-
-@profile
 def boris_c_gpu_cleanedup(
     N_sub_steps, Dtt,
     B_field, B_skew,
@@ -415,7 +411,6 @@ class pusher_Boris_multipole():
             Bx_n, By_n, Bz_n,
             Dt_substep=self.Dtt, N_sub_steps=self.N_sub_steps)
         return MP_e
-    @profile
     def stepcustomDt(self, MP_e, Ex_n, Ey_n, Ez_n=0.,
         Bx_n=None, By_n=None, Bz_n=None,
         Dt_substep=None, N_sub_steps=None):

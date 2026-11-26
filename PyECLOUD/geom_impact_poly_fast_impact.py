@@ -10,12 +10,11 @@ import numpy as np
 import numpy.random as random
 
 from . import geom_impact_poly_cython as gipc
-from . import geom_impact_poly_cupy as gipcu
-# import cupy as cp
-from line_profiler import profile
 import time
 
-import cupy as cp
+from .backend_context import cp
+if cp is not None:
+    from . import geom_impact_poly_cupy as gipcu
 
 def force_numpy(arr):
     if hasattr(arr, 'get'):
@@ -116,16 +115,15 @@ class polyg_cham_geom_object(object):
             fbckt.write('kind,x_in,y_in,x_out, y_out\n')
             fbckt.close()
 
+        impl = gipcu if self.use_gpu else gipc
         if self.flag_assume_convex:
             if not(self.is_convex()):
                 raise PyECLOUD_ChamberException(
                     'The polygon looks not convex!!!!\nIn this case you can use the general algorithm (probably slower) by setting:\nflag_assume_convex = False')
-            self.cythonisoutside = gipc.is_outside_convex
-            self.cupyisoutside = gipcu.is_outside_convex
+            self.is_outside_impl = impl.is_outside_convex
             print('Assuming convex polygon')
         else:
-            self.cythonisoutside = gipc.is_outside_nonconvex
-            self.cupyisoutside = gipcu.is_outside_nonconvex
+            self.is_outside_impl = impl.is_outside_nonconvex
             print('No assumption on the convexity of the polygon')
 
         if self.use_gpu:
@@ -144,15 +142,8 @@ class polyg_cham_geom_object(object):
                     self.Q_max_segments = cp.asarray(self.Q_max_segments)
                     self.EQ_segments = cp.asarray(self.EQ_segments)
                     self.tau_segments = cp.asarray(self.tau_segments)
-
-    @profile
     def is_outside(self, x_mp, y_mp):
-        if self.use_gpu:
-            return self.cupyisoutside(
-                x_mp, y_mp, self.Vx, self.Vy,
-                self.cx, self.cy, self.N_edg)
-        else:
-            return self.cythonisoutside(x_mp, y_mp, self.Vx, self.Vy, self.cx, self.cy, self.N_edg)
+        return self.is_outside_impl(x_mp, y_mp, self.Vx, self.Vy, self.cx, self.cy, self.N_edg)
     # @profile
     def impact_point_and_normal(self, x_in, y_in, z_in, x_out, y_out, z_out, resc_fac=0.99, flag_robust=True, force_cpu=False):
 
@@ -417,7 +408,7 @@ class polyg_cham_photoemission(polyg_cham_geom_object):
         orig_Vx = np.squeeze(dict_chm['Vx'])
         orig_Vy = np.squeeze(dict_chm['Vy'])
 
-        # Needed for cythonisoutside
+        # Needed for is_outside
         self.N_edg = len(orig_Vx)
         self.cx = float(np.squeeze(dict_chm['x_sem_ellip_insc']))
         self.cy = float(np.squeeze(dict_chm['y_sem_ellip_insc']))
@@ -447,10 +438,10 @@ class polyg_cham_photoemission(polyg_cham_geom_object):
         self.phem_y0 = orig_Vy + self.distance_new_phem * self.normal_vect_y
 
         if self.is_convex():
-            self.cythonisoutside = gipc.is_outside_convex
+            self.is_outside_impl = gipc.is_outside_convex
             print('Assuming convex polygon')
         else:
-            self.cythonisoutside = gipc.is_outside_nonconvex
+            self.is_outside_impl = gipc.is_outside_nonconvex
             print('No assumption on the convexity of the polygon')
 
     def get_photoelectron_positions(self, N_mp_gen):

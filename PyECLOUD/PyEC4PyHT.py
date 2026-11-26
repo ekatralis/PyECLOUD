@@ -13,7 +13,7 @@ from scipy.constants import c
 
 from . import myloadmat_to_obj as mlm
 from . import buildup_simulation as bsim
-import cupy as cp
+from .backend_context import cp
 
 def to_np_array(x):
     if hasattr(x, "get"):

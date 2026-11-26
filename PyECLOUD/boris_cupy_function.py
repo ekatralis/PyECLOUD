@@ -4,7 +4,6 @@
 # ########################################### #
 
 import cupy as cp
-# from line_profiler import profile
 
 # @profile
 def boris_c_cupy(N_sub_steps, Dtt,

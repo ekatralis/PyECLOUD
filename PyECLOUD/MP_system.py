@@ -7,14 +7,7 @@ import numpy as np
 from numpy.random import rand
 from . import hist_for as histf
 from scipy.constants import e, m_e
-import cupy as cp
-from .backend_context import build_backend_context
-
-
-def _to_python_int(value):
-    if isinstance(value, cp.ndarray):
-        return int(value.item())
-    return int(value)
+from .backend_context import build_backend_context, cp
 
 
 class MP_positions:
@@ -127,7 +120,7 @@ class MP_system:
         flag_clean = (self.nel_mp < self.nel_mp_cl_th)
         flag_keep = ~(flag_clean)
         flag_keep[self.N_mp:] = False
-        self.N_mp = _to_python_int(self.array_backend.sum(flag_keep))
+        self.N_mp = int(self.array_backend.sum(flag_keep))
 
         self.x_mp[0:self.N_mp] = self.x_mp[flag_keep].copy()
         self.y_mp[0:self.N_mp] = self.y_mp[flag_keep].copy()
@@ -173,7 +166,7 @@ class MP_system:
 
                 flag_keep = xp.zeros(len(self.x_mp), dtype=bool)
                 flag_keep[:self.N_mp] = (self.random_backend.rand(self.N_mp) > death_prob)
-                self.N_mp = _to_python_int(xp.sum(flag_keep))
+                self.N_mp = int(xp.sum(flag_keep))
 
                 self.x_mp[0:self.N_mp] = self.x_mp[flag_keep].copy()
                 self.y_mp[0:self.N_mp] = self.y_mp[flag_keep].copy()
@@ -247,7 +240,7 @@ class MP_system:
             flag_clean = (abs(self.x_mp) > x_max)
             flag_keep = ~(flag_clean)
             flag_keep[self.N_mp:] = False
-            self.N_mp = _to_python_int(np.sum(flag_keep))
+            self.N_mp = int(np.sum(flag_keep))
 
             self.x_mp[0:self.N_mp] = np.array(self.x_mp[flag_keep].copy())
             self.y_mp[0:self.N_mp] = np.array(self.y_mp[flag_keep].copy())
@@ -412,7 +405,7 @@ class MP_system:
                 self.vx_mp[self.N_mp:self.N_mp + n_add_step] = vx_temp
                 self.vy_mp[self.N_mp:self.N_mp + n_add_step] = vy_temp
                 self.vz_mp[self.N_mp:self.N_mp + n_add_step] = vz_temp
-                self.N_mp = _to_python_int(self.N_mp + n_add_step)
+                self.N_mp = int(self.N_mp + n_add_step)
 
                 intnum_MP_in_cell[flag_add] = intnum_MP_in_cell[flag_add] - 1
                 flag_add = intnum_MP_in_cell > 0
@@ -452,12 +445,12 @@ class MP_system:
                 y_temp = (y_max - y_min) * self.random_backend.rand(Nint_new_MP) + y_min
 
                 flag_np = self.chamb.is_outside(x_temp, y_temp)  # (((x_temp/x_aper)**2 + (y_temp/y_aper)**2)>=1);
-                Nout = _to_python_int(xp.sum(flag_np))
+                Nout = int(xp.sum(flag_np))
                 while(Nout > 0):
                     x_temp[flag_np] = (x_max - x_min) * self.random_backend.rand(Nout) + x_min
                     y_temp[flag_np] = (y_max - y_min) * self.random_backend.rand(Nout) + y_min
                     flag_np = self.chamb.is_outside(x_temp, y_temp)  # (((x_temp/x_aper)**2 + (y_temp/y_aper)**2)>=1);
-                    Nout = _to_python_int(xp.sum(flag_np))
+                    Nout = int(xp.sum(flag_np))
 
                 self.x_mp[self.N_mp:self.N_mp + Nint_new_MP] = x_temp
                 #Be careful to the indexing when translating to python
@@ -470,7 +463,7 @@ class MP_system:
                 self.vz_mp[self.N_mp:self.N_mp + Nint_new_MP] = v0 * (self.random_backend.rand() - 0.5)
                 self.nel_mp[self.N_mp:self.N_mp + Nint_new_MP] = self.nel_mp_ref
 
-                self.N_mp = _to_python_int(self.N_mp + Nint_new_MP)
+                self.N_mp = int(self.N_mp + Nint_new_MP)
 
                 if self.flag_lifetime_hist:
                     self.t_last_impact[self.N_mp:self.N_mp + Nint_new_MP] = -1
@@ -521,7 +514,7 @@ class MP_system:
         if self.flag_lifetime_hist:
             self.t_last_impact[self.N_mp:self.N_mp + Nint_new_MP] = -1
 
-        self.N_mp = _to_python_int(self.N_mp + Nint_new_MP)
+        self.N_mp = int(self.N_mp + Nint_new_MP)
 
     def get_positions(self):
             return MP_positions(self.x_mp[:self.N_mp], self.y_mp[:self.N_mp], self.z_mp[:self.N_mp])
@@ -536,7 +529,7 @@ class MP_system:
         self.vy_mp[N_mp_old:N_mp_new] = vy
         self.vz_mp[N_mp_old:N_mp_new] = vz
         self.nel_mp[N_mp_old:N_mp_new] = nel_new_mp
-        self.N_mp = _to_python_int(N_mp_new)
+        self.N_mp = int(N_mp_new)
 
         if self.flag_lifetime_hist:
             self.t_last_impact[N_mp_old:N_mp_new] = t_last_impact
