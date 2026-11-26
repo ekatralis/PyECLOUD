@@ -22,6 +22,11 @@ class Simulation(object):
 
         self.pp = SimConfig(param_file)
 
+        self.pyecloud_is_on_gpu = bool(int(os.environ.get('PYECL_USE_GPU', False)))
+        self.cuda_visible_devices = os.environ.get('CUDA_VISIBLE_DEVICES', None)
+        if self.cuda_visible_devices is not None:
+            self.gpus = [int(x) for x in self.cuda_visible_devices.split(",")]
+
     def init_all(self, generate_parent_eclouds=True,
             install_clouds=True):
 
@@ -300,7 +305,16 @@ class Simulation(object):
         self.n_non_parallelizable = 1 # longitudinal map
 
 
+    def _select_gpu_for_this_process(self):
+        # Distribute the processes of the ring over the visible GPUs
+        if self.pyecloud_is_on_gpu and self.cuda_visible_devices is not None:
+            myid = self.ring_of_CPUs.myid
+            gpu = self.gpus[myid % len(self.gpus)]
+            os.environ["CUDA_VISIBLE_DEVICES"] = str(gpu)
+            print("Proc. %d: installing GPU ecloud on GPU %d (of %s)" % (myid, gpu, self.gpus))
+
     def _generate_parent_eclouds(self):
+        self._select_gpu_for_this_process()
 
         pp = self.pp
 
@@ -480,6 +494,7 @@ class Simulation(object):
             )
 
     def _install_eclouds_in_machine_part(self):
+        self._select_gpu_for_this_process()
         # install eclouds in my part
         my_new_part = []
         self.my_list_eclouds = []
