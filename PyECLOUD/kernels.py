@@ -10,13 +10,14 @@ context of the simulation (CPU or GPU) on first use. The functions below have
 the interfaces of the Fortran/Cython routines they replace, plus the context.
 """
 
+from pathlib import Path
+
 import xobjects as xo
 
-_sources = [
-    '#include "PyECLOUD/headers/boris.h"',
-    '#include "PyECLOUD/headers/histograms.h"',
-    '#include "PyECLOUD/headers/geom_impact_poly.h"',
-]
+# Passed as files (not #include lines) so that the source text, and with it the
+# CuPy kernel cache key, changes whenever a header changes
+_sources = [Path(__file__).parent / 'headers' / name
+            for name in ('boris.h', 'histograms.h', 'geom_impact_poly.h')]
 
 
 _kernels = {
