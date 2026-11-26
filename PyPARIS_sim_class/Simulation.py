@@ -9,6 +9,7 @@ import os
 import PyPARIS.communication_helpers as ch
 import numpy as np
 import PyPARIS.share_segments as shs
+from PyPARIS.slicing_tool import merge_particles
 import time
 import pickle
 import h5py
@@ -106,7 +107,7 @@ class Simulation(object):
         pp = self.pp
 
         # re-merge bunch
-        self.bunch = sum(pieces_treated)
+        self.bunch = merge_particles(pieces_treated)
 
         # finalize present turn (with non parallel part, e.g. synchrotron motion)
         for ele in self.non_parallel_part:
@@ -641,7 +642,7 @@ class Simulation(object):
         for ele in self.mypart:
             list_ele_type.append(str(type(ele)))
             # Measure optics
-            bbb = sum(slices_list_for_map)
+            bbb = merge_particles(slices_list_for_map)
             list_meas_beta_x.append(bbb.beta_Twiss_x())
             list_meas_alpha_x.append(bbb.alpha_Twiss_x())
             list_meas_beta_y.append(bbb.beta_Twiss_y())

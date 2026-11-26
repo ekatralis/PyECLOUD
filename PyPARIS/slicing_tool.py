@@ -90,8 +90,27 @@ def slice_a_bunch(this_bunch, z_cut, n_slices):
     return list_slices_this_bunch
 
 
+def merge_particles(list_particles):
+    """Merge Particles objects with one concatenation per coordinate.
+
+    Equivalent to sum(list_particles), which copies the growing result at
+    every addition and therefore scales quadratically with the number of
+    pieces.
+    """
+    first = list_particles[0]
+    merged = Particles(
+        macroparticlenumber=sum(pp.macroparticlenumber for pp in list_particles),
+        particlenumber_per_mp=first.particlenumber_per_mp, charge=first.charge,
+        mass=first.mass, circumference=first.circumference, gamma=first.gamma,
+        coords_n_momenta_dict={})
+    for coord in first.get_coords_n_momenta_dict():
+        merged.update({coord: np.concatenate([getattr(pp, coord) for pp in list_particles])})
+    merged.id = np.concatenate([pp.id for pp in list_particles])
+    return merged
+
+
 def merge_slices_into_bunch(list_slices_this_bunch):
-    bunch = sum(list_slices_this_bunch)
+    bunch = merge_particles(list_slices_this_bunch)
     bunch.slice_info = list_slices_this_bunch[0].slice_info['info_parent_bunch']
     return bunch
     
