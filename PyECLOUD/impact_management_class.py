@@ -50,7 +50,7 @@ class impact_management(object):
         self.flag_En_hist_seg = flag_En_hist_seg
         self.context = context
         self._compute_hist = partial(kernels.compute_hist, context=context)
-        self._update_seg_impact = partial(kernels.update_seg_impact, context=context)
+        self._kernels = kernels.get_kernels(context)
 
         xg_hist = np.arange(0, chamb.x_aper + 2. * Dx_hist, Dx_hist, float)
         xgr_hist = xg_hist[1:]
@@ -228,34 +228,29 @@ class impact_management(object):
                 E_impact_eV, v_impact_n, costheta_impact = self.context.fuse(_impact_kinematics_kernel)(
                     vx_impact, vy_impact, vz_impact, Norm_x, Norm_y, MP_e.mass)
 
-                # electron histogram
-                self._compute_hist(
-                    x_impact, nel_impact, bias_x_hist, Dx_hist, self.nel_impact_hist_tot)
-                self._compute_hist(x_impact, nel_impact * (E_impact_eV > scrub_en_th),
-                                   bias_x_hist, Dx_hist, self.nel_impact_hist_scrub)
-                self._compute_hist(x_impact, nel_impact * E_impact_eV,
-                                   bias_x_hist, Dx_hist, self.energ_eV_impact_hist)
-
-                # angle histogram
-                if self.flag_cos_angle_hist:
-                    self._compute_hist(
-                        costheta_impact, nel_impact, 0., self.cos_angle_width, self.cos_angle_hist)
+                # electron, energy, angle and segment histograms
+                flag_cos = self.flag_cos_angle_hist
+                self._kernels.impact_hists(
+                    N_imp=Nimpact, x=x_impact, nel=nel_impact, E_eV=E_impact_eV,
+                    costheta=costheta_impact, i_seg=i_found,
+                    bias_x=bias_x_hist, Dx=Dx_hist, Nxg=self.Nxg_hist, scrub_en_th=scrub_en_th,
+                    nel_hist=self.nel_impact_hist_tot, nel_hist_scrub=self.nel_impact_hist_scrub,
+                    energ_hist=self.energ_eV_impact_hist,
+                    DEn=DEn_hist, En_hist_max=En_hist_max, N_En=len(self.En_hist_line), En_hist=self.En_hist_line,
+                    cos_width=self.cos_angle_width if flag_cos else 1.,
+                    N_cos=len(self.cos_angle_hist) if flag_cos else 0,
+                    cos_hist=self.cos_angle_hist if flag_cos else None,
+                    N_seg=chamb.N_vert if flag_seg else 0,
+                    nel_seg=self.nel_hist_impact_seg if flag_seg else None,
+                    energ_seg=self.energ_eV_impact_seg if flag_seg else None)
 
                 if flag_seg:
-                    self._update_seg_impact(
-                        i_found, nel_impact, self.nel_hist_impact_seg)
-                    self._update_seg_impact(
-                        i_found, nel_impact * E_impact_eV, self.energ_eV_impact_seg)
-
                     if self.flag_En_hist_seg:
                         for iseg in range(self.chamb.N_vert):
                             mask_this_seg = i_found == iseg
                             if xp.count_nonzero(mask_this_seg) > 0:
                                 self._compute_hist(xp.minimum(E_impact_eV[mask_this_seg], En_hist_max), nel_impact[mask_this_seg], 0., DEn_hist,
                                                    self.seg_En_hist_lines[iseg])
-
-                self._compute_hist(xp.minimum(E_impact_eV, En_hist_max), nel_impact,
-                                   0., DEn_hist, self.En_hist_line)
 
                 self.Nel_impact_last_step = xp.sum(nel_impact)
                 self.En_imp_last_step_eV = xp.sum(E_impact_eV * nel_impact)
@@ -289,13 +284,7 @@ class impact_management(object):
 
                 self.En_emit_last_step_eV = xp.sum(E_replace_eV * nel_replace)
 
-                self._compute_hist(x_replace, -nel_replace * E_replace_eV,
-                                   bias_x_hist, Dx_hist, self.energ_eV_impact_hist)
-                if flag_seg:
-                    self._update_seg_impact(
-                        i_seg_replace, -nel_replace * E_replace_eV, self.energ_eV_impact_seg)
-                    self._update_seg_impact(
-                        i_seg_replace, nel_replace, self.nel_hist_emit_seg)
+                self._emission_hists(x_replace, nel_replace, E_replace_eV, i_seg_replace)
 
                 # New macroparticles
                 N_new_MPs = len(nel_new_MPs)
@@ -307,18 +296,21 @@ class impact_management(object):
                     E_new_MPs_eV = self.context.fuse(_kinetic_energy_eV_kernel)(
                         vx_new_MPs, vy_new_MPs, vz_new_MPs, MP_e.mass)
 
-                    self._compute_hist(x_new_MPs, -nel_new_MPs * E_new_MPs_eV,
-                                       bias_x_hist, Dx_hist, self.energ_eV_impact_hist)
-
-                    if flag_seg:
-                        self._update_seg_impact(
-                            i_seg_new_MPs, -nel_new_MPs * E_new_MPs_eV, self.energ_eV_impact_seg)
-                        self._update_seg_impact(
-                            i_seg_new_MPs, nel_new_MPs, self.nel_hist_emit_seg)
+                    self._emission_hists(x_new_MPs, nel_new_MPs, E_new_MPs_eV, i_seg_new_MPs)
 
                     self.En_emit_last_step_eV += xp.sum(E_new_MPs_eV * nel_new_MPs)
 
         return MP_e
+
+    def _emission_hists(self, x, nel, E_eV, i_seg):
+        # Removes the energy of the emitted electrons from the energy histograms
+        # and counts them per segment
+        self._kernels.emission_hists(
+            N_emit=len(x), x=x, nel=nel, E_eV=E_eV, i_seg=i_seg if self.flag_seg else None,
+            bias_x=self.bias_x_hist, Dx=self.Dx_hist, Nxg=self.Nxg_hist, energ_hist=self.energ_eV_impact_hist,
+            N_seg=self.chamb.N_vert if self.flag_seg else 0,
+            energ_seg=self.energ_eV_impact_seg if self.flag_seg else None,
+            nel_emit_seg=self.nel_hist_emit_seg if self.flag_seg else None)
 
     def extract_sey_curves(self, n_rep, E_impact_eV_test, cos_theta_test, charge, mass):
         xp = self.context.nplike_lib

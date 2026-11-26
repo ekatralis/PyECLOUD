@@ -58,15 +58,50 @@ _kernels = {
         ],
         n_threads="N_mp",
     ),
-    "update_seg_impact": xo.Kernel(
+    "impact_hists": xo.Kernel(
         args=[
-            xo.Arg(xo.Int64, name="N_mp"),
-            xo.Arg(xo.Int64, pointer=True, const=True, name="i_seg_mp"),
-            xo.Arg(xo.Float64, pointer=True, const=True, name="wei_mp"),
+            xo.Arg(xo.Int64, name="N_imp"),
+            xo.Arg(xo.Float64, pointer=True, const=True, name="x"),
+            xo.Arg(xo.Float64, pointer=True, const=True, name="nel"),
+            xo.Arg(xo.Float64, pointer=True, const=True, name="E_eV"),
+            xo.Arg(xo.Float64, pointer=True, const=True, name="costheta"),
+            xo.Arg(xo.Int64, pointer=True, const=True, name="i_seg"),
+            xo.Arg(xo.Float64, name="bias_x"),
+            xo.Arg(xo.Float64, name="Dx"),
+            xo.Arg(xo.Int64, name="Nxg"),
+            xo.Arg(xo.Float64, name="scrub_en_th"),
+            xo.Arg(xo.Float64, pointer=True, name="nel_hist"),
+            xo.Arg(xo.Float64, pointer=True, name="nel_hist_scrub"),
+            xo.Arg(xo.Float64, pointer=True, name="energ_hist"),
+            xo.Arg(xo.Float64, name="DEn"),
+            xo.Arg(xo.Float64, name="En_hist_max"),
+            xo.Arg(xo.Int64, name="N_En"),
+            xo.Arg(xo.Float64, pointer=True, name="En_hist"),
+            xo.Arg(xo.Float64, name="cos_width"),
+            xo.Arg(xo.Int64, name="N_cos"),
+            xo.Arg(xo.Float64, pointer=True, name="cos_hist"),
             xo.Arg(xo.Int64, name="N_seg"),
-            xo.Arg(xo.Float64, pointer=True, name="hist"),
+            xo.Arg(xo.Float64, pointer=True, name="nel_seg"),
+            xo.Arg(xo.Float64, pointer=True, name="energ_seg"),
         ],
-        n_threads="N_mp",
+        n_threads="N_imp",
+    ),
+    "emission_hists": xo.Kernel(
+        args=[
+            xo.Arg(xo.Int64, name="N_emit"),
+            xo.Arg(xo.Float64, pointer=True, const=True, name="x"),
+            xo.Arg(xo.Float64, pointer=True, const=True, name="nel"),
+            xo.Arg(xo.Float64, pointer=True, const=True, name="E_eV"),
+            xo.Arg(xo.Int64, pointer=True, const=True, name="i_seg"),
+            xo.Arg(xo.Float64, name="bias_x"),
+            xo.Arg(xo.Float64, name="Dx"),
+            xo.Arg(xo.Int64, name="Nxg"),
+            xo.Arg(xo.Float64, pointer=True, name="energ_hist"),
+            xo.Arg(xo.Int64, name="N_seg"),
+            xo.Arg(xo.Float64, pointer=True, name="energ_seg"),
+            xo.Arg(xo.Float64, pointer=True, name="nel_emit_seg"),
+        ],
+        n_threads="N_emit",
     ),
     "is_outside_convex": xo.Kernel(
         args=[
@@ -140,12 +175,6 @@ def compute_hist(x_mp, wei_mp, bias_x, Dx, hist, context=xo.context_default):
     if len(x_mp) > 0:
         get_kernels(context).compute_hist(N_mp=len(x_mp), x_mp=x_mp, wei_mp=wei_mp, bias_x=bias_x, Dx=Dx,
                                           Nxg=len(hist), hist=hist)
-
-
-def update_seg_impact(i_seg_mp, wei_mp, hist, context=xo.context_default):
-    if len(i_seg_mp) > 0:
-        get_kernels(context).update_seg_impact(N_mp=len(i_seg_mp), i_seg_mp=i_seg_mp, wei_mp=wei_mp,
-                                               N_seg=len(hist), hist=hist)
 
 
 def is_outside(x_mp, y_mp, Vx, Vy, cx, cy, N_edg, convex, context=xo.context_default):

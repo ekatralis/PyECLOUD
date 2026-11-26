@@ -38,10 +38,39 @@ def test_histograms_and_sum():
     kernels.compute_hist(np.array([0.25, 1.5, 2.]), weights, 0., 1., hist)
     assert_allclose(hist, [1.5, 2.5, 5., 0.])
     assert_allclose(vectsum.vectsum(weights), 9.)
-    impacts = np.zeros(3)
-    kernels.update_seg_impact(np.array([0, 2, 2, -1, 3], dtype=np.int64),
-                              np.array([1., 2., 3., 10., 10.]), impacts)
-    assert_allclose(impacts, [1., 0., 5.])
+
+
+def test_impact_and_emission_histograms():
+    from PyECLOUD import kernels
+
+    x, nel = np.array([0.25, 1.5, 2., 0.7, 3.2]), np.array([1., 2., 3., 10., 10.])
+    E, costheta = np.array([5., 20., 60., 1., 30.]), np.array([0.1, 0.5, 0.9, 0.3, 0.6])
+    i_seg = np.array([0, 2, 2, -1, 3], dtype=np.int64)
+    hists = {name: np.zeros(n) for name, n in [('nel', 4), ('scrub', 4), ('energ', 4), ('En', 6),
+                                               ('cos', 11), ('nel_seg', 3), ('energ_seg', 3), ('emit_seg', 3)]}
+    k = kernels.get_kernels(kernels.xo.context_default)
+    k.impact_hists(N_imp=5, x=x, nel=nel, E_eV=E, costheta=costheta, i_seg=i_seg,
+                   bias_x=0., Dx=1., Nxg=4, scrub_en_th=10., nel_hist=hists['nel'],
+                   nel_hist_scrub=hists['scrub'], energ_hist=hists['energ'],
+                   DEn=10., En_hist_max=50., N_En=6, En_hist=hists['En'],
+                   cos_width=0.1, N_cos=11, cos_hist=hists['cos'],
+                   N_seg=3, nel_seg=hists['nel_seg'], energ_seg=hists['energ_seg'])
+    k.emission_hists(N_emit=5, x=x, nel=nel, E_eV=E, i_seg=i_seg, bias_x=0., Dx=1., Nxg=4,
+                     energ_hist=hists['energ'], N_seg=3, energ_seg=hists['energ_seg'],
+                     nel_emit_seg=hists['emit_seg'])
+
+    def hist(xx, w, bias, Dx, n):
+        out = np.zeros(n)
+        kernels.compute_hist(xx, w, bias, Dx, out)
+        return out
+    assert_array_equal(hists['nel'], hist(x, nel, 0., 1., 4))
+    assert_array_equal(hists['scrub'], hist(x, nel * (E > 10.), 0., 1., 4))
+    assert_allclose(hists['energ'], 0., atol=1e-12)  # impacts and emissions cancel
+    assert_array_equal(hists['En'], hist(np.minimum(E, 50.), nel, 0., 10., 6))
+    assert_array_equal(hists['cos'], hist(costheta, nel, 0., 0.1, 11))
+    assert_array_equal(hists['nel_seg'], [1., 0., 5.])
+    assert_array_equal(hists['energ_seg'], 0.)
+    assert_array_equal(hists['emit_seg'], [1., 0., 5.])
 
 
 def test_complex_error_function():
