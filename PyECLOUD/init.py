@@ -131,6 +131,20 @@ def read_input_files_and_init_components(pyecl_input_folder='./', skip_beam=Fals
         for add_cloud_file in cc.additional_clouds_file_list:
             cloud_par_list.append(pcf.cloud_descr_from_file(cloudfilename=os.path.join(pyecl_input_folder, add_cloud_file), default_param_obj=cc))
 
+    if cc.use_gpu:
+        unsupported = []
+        if cc.chamb_type not in ('polyg', 'polyg_cython'):
+            unsupported.append("chamb_type='%s'" % cc.chamb_type)
+        if cc.track_method != 'BorisMultipole':
+            unsupported.append("track_method='%s'" % cc.track_method)
+        for cloud_par in cloud_par_list:
+            if cloud_par.cc.switch_model not in (0, 'ECLOUD'):
+                unsupported.append("switch_model=%r" % cloud_par.cc.switch_model)
+        if unsupported:
+            raise inp_spec.PyECLOUD_ConfigException(
+                "GPU mode supports polygonal chambers, track_method='BorisMultipole' and "
+                "switch_model='ECLOUD'; got " + ', '.join(unsupported))
+
     # Init chamber
     flag_non_unif_sey = False
     for cloud_par in cloud_par_list:
