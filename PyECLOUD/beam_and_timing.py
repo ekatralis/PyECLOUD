@@ -9,7 +9,7 @@ import scipy.io as sio
 import scipy.special as sspe
 import xobjects as xo
 from numpy import array
-from . import int_field_for as iff
+from PyPIC.PyPIC_Scatter_Gather import PyPIC_Scatter_Gather
 
 
 def bunch_train4(t, b_spac, t_offs, ppb_vect, sigmaz_vect):
@@ -49,12 +49,6 @@ class beam_and_timing:
         xp = context.nplike_lib
         if chamb.is_outside(xp.array([x_beam_pos]), xp.array([y_beam_pos])):
             raise ValueError('The beam is outside the chamber!')
-
-        if isinstance(context, xo.ContextCupy):
-            from PyPIC.CUDAFiniteDifferences_Staircase_SquareGrid import int_field_cu as int_field
-        else:
-            int_field = iff.int_field
-        self.int_field = int_field
 
         flag_unif_Dt = True
 
@@ -278,14 +272,19 @@ class beam_and_timing:
             dx_beam = xx_beam[1] - xx_beam[0]
             dy_beam = yy_beam[1] - yy_beam[0]
 
-            self.Ex_beam = context.nparray_to_context_array(Ex_beam)
-            self.Ey_beam = context.nparray_to_context_array(Ey_beam)
+            self.Ex_beam = xp.ascontiguousarray(context.nparray_to_context_array(Ex_beam))
+            self.Ey_beam = xp.ascontiguousarray(context.nparray_to_context_array(Ey_beam))
             self.xmin_beam = xmin_beam
             self.ymin_beam = ymin_beam
             self.dx_beam = dx_beam
             self.dy_beam = dy_beam
             self.xx_beam = xx_beam
             self.yy_beam = yy_beam
+
+            # Grid used to interpolate the field map at the electron positions
+            self.beam_field_map = PyPIC_Scatter_Gather(xg=xx_beam, yg=yy_beam, context=context)
+            self.beam_field_map.efx = self.Ex_beam
+            self.beam_field_map.efy = self.Ey_beam
 
         if not(flag_unif_Dt):
             print('Cloud simulation in non-uniform Dt mode.')
@@ -333,8 +332,7 @@ class beam_and_timing:
 
         if (self.lam_t_curr > self.lam_th_beam_field) and (MP_e.N_mp > 0):
             ## compute beam electric field
-            Ex_n_beam, Ey_n_beam = self.int_field(MP_e.x_mp[0:MP_e.N_mp], MP_e.y_mp[0:MP_e.N_mp],
-                                                  self.xmin_beam, self.ymin_beam, self.dx_beam, self.dy_beam, self.Ex_beam, self.Ey_beam)
+            Ex_n_beam, Ey_n_beam = self.beam_field_map.gather(MP_e.x_mp[0:MP_e.N_mp], MP_e.y_mp[0:MP_e.N_mp])
             Ex_n_beam = self.beam_charge * self.lam_t_curr * Ex_n_beam
             Ey_n_beam = self.beam_charge * self.lam_t_curr * Ey_n_beam
 

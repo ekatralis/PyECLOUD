@@ -70,7 +70,8 @@ class space_charge:
         elif PyPICmode == 'CUDAShortleyWeller_WithTelescopicGrids':
             sparse_solver_GPU = "cuDSS"
             import PyPIC.CUDAFiniteDifferences_ShortleyWeller_SquareGrid as PIC_FDSW
-            PyPICmain = PIC_FDSW.FiniteDifferences_ShortleyWeller_SquareGrid(chamb=chamb, Dh=Dh, sparse_solver=sparse_solver_GPU)
+            PyPICmain = PIC_FDSW.FiniteDifferences_ShortleyWeller_SquareGrid(chamb=chamb, Dh=Dh, sparse_solver=sparse_solver_GPU,
+                                                                             context=context)
             import PyPIC.CUDAMultiGrid as PIC_MG
             self.PyPICobj = PIC_MG.AddTelescopicGrids(pic_main=PyPICmain, f_telescope=f_telescope, target_grid=target_grid,
                                                       N_nodes_discard=N_nodes_discard, N_min_Dh_main=N_min_Dh_main, sparse_solver=sparse_solver_GPU)
@@ -79,13 +80,13 @@ class space_charge:
         elif PyPICmode == 'CUDAFiniteDifferences_ShortleyWeller':
             import PyPIC.CUDAFiniteDifferences_ShortleyWeller_SquareGrid as PIC_FDSW
             self.PyPICobj = PIC_FDSW.FiniteDifferences_ShortleyWeller_SquareGrid(
-                chamb=chamb, Dh=Dh, sparse_solver='cuDSS')
+                chamb=chamb, Dh=Dh, sparse_solver='cuDSS', context=context)
             self.xn = self.PyPICobj.xn
             self.yn = self.PyPICobj.yn
         elif PyPICmode == 'CUDAFiniteDifferences_Staircase':
             import PyPIC.CUDAFiniteDifferences_Staircase_SquareGrid as PIC_FDSQ
             self.PyPICobj = PIC_FDSQ.FiniteDifferences_Staircase_SquareGrid(
-                chamb=chamb, Dh=Dh, sparse_solver='cupy_splu')
+                chamb=chamb, Dh=Dh, sparse_solver='cupy_splu', context=context)
             self.xn = self.PyPICobj.xn
             self.yn = self.PyPICobj.yn
         else:
