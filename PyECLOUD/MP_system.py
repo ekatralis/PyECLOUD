@@ -7,6 +7,14 @@ import numpy as np
 from numpy.random import rand
 from . import hist_for as histf
 from scipy.constants import e, m_e
+import cupy as cp
+from .backend_context import build_backend_context
+
+
+def _to_python_int(value):
+    if isinstance(value, cp.ndarray):
+        return int(value.item())
+    return int(value)
 
 
 class MP_positions:
@@ -22,7 +30,8 @@ class MP_system:
                  Dx_hist_reg, Nx_reg, Ny_reg, Nvx_reg, Nvy_reg, Nvz_reg, regen_hist_cut, chamb,
                  N_mp_soft_regen=None, N_mp_after_soft_regen=None,
                  N_mp_async_regen=None, N_mp_after_async_regen=None,
-                 charge=-e, mass=m_e, flag_lifetime_hist = False, name=None):
+                 charge=-e, mass=m_e, flag_lifetime_hist = False, name=None,
+                 backend_context=None):
 
         N_mp_max = int(N_mp_max)
         self.x_mp = np.zeros(N_mp_max, float)
@@ -85,14 +94,40 @@ class MP_system:
             self.N_mp_async_regen = N_mp_async_regen
             self.N_mp_after_async_regen = N_mp_after_async_regen
 
+        self.backend_context = backend_context
+        self._set_backend_state(backend_context)
+        if self.backend_context.use_gpu:
+            self.x_mp = cp.asarray(self.x_mp)
+            self.y_mp = cp.asarray(self.y_mp)
+            self.z_mp = cp.asarray(self.z_mp)
+            self.vx_mp = cp.asarray(self.vx_mp)
+            self.vy_mp = cp.asarray(self.vy_mp)
+            self.vz_mp = cp.asarray(self.vz_mp)
+            self.nel_mp = cp.asarray(self.nel_mp)
+            if self.flag_lifetime_hist:
+                self.t_last_impact = cp.asarray(self.t_last_impact)
+        # self.backend_context = backend_context or build_backend_context(False)
+        # self._cpu_backend_context = build_backend_context(False)
+        # self._gpu_backend_context = self.backend_context if self.backend_context.use_gpu else build_backend_context(True)
+        # self._set_backend_state(self._cpu_backend_context)
+
+    def _set_backend_state(self, backend_context):
+        self.use_gpu = backend_context.use_gpu
+        self.array_backend = backend_context.array_backend
+        self.random_backend = backend_context.random_backend
+
+    def _sum_to_float(self, values):
+        total = self.array_backend.sum(values)
+        return float(total.item() if hasattr(total, 'item') else total)
+
     def clean_small_MPs(self):
 
-        print("Cloud %s: Start clean. N_mp=%d Nel=%e"%(self.name, self.N_mp, np.sum(self.nel_mp[0:self.N_mp])))
+        print("Cloud %s: Start clean. N_mp=%d Nel=%e"%(self.name, self.N_mp, self._sum_to_float(self.nel_mp[0:self.N_mp])))
 
         flag_clean = (self.nel_mp < self.nel_mp_cl_th)
         flag_keep = ~(flag_clean)
         flag_keep[self.N_mp:] = False
-        self.N_mp = np.sum(flag_keep)
+        self.N_mp = _to_python_int(self.array_backend.sum(flag_keep))
 
         self.x_mp[0:self.N_mp] = self.x_mp[flag_keep].copy()
         self.y_mp[0:self.N_mp] = self.y_mp[flag_keep].copy()
@@ -105,9 +140,9 @@ class MP_system:
         self.nel_mp[self.N_mp:] = 0.0
 
         if self.flag_lifetime_hist:
-            self.t_last_impact[0:self.N_mp] = np.array(self.t_last_impact[flag_keep].copy())
+            self.t_last_impact[0:self.N_mp] = self.t_last_impact[flag_keep].copy()
 
-        print("Cloud %s: Done clean. N_mp=%d Nel=%e"%(self.name, self.N_mp, np.sum(self.nel_mp[0:self.N_mp])))
+        print("Cloud %s: Done clean. N_mp=%d Nel=%e"%(self.name, self.N_mp, self._sum_to_float(self.nel_mp[0:self.N_mp])))
 
         if self.N_mp == 0:
             self.set_nel_mp_ref(self.nel_mp_ref_0)
@@ -121,8 +156,9 @@ class MP_system:
     def perform_soft_regeneration(self, target_N_mp):
 
             if self.N_mp > target_N_mp:
-                chrg = np.sum(self.nel_mp)
-                erg = np.sum(0.5 / np.abs(self.charge / self.mass) * self.nel_mp[0:self.N_mp] * (self.vx_mp[0:self.N_mp] * self.vx_mp[0:self.N_mp] + self.vy_mp[0:self.N_mp] * self.vy_mp[0:self.N_mp] + self.vz_mp[0:self.N_mp] * self.vz_mp[0:self.N_mp]))
+                xp = self.array_backend
+                chrg = self._sum_to_float(self.nel_mp)
+                erg = self._sum_to_float(0.5 / xp.abs(self.charge / self.mass) * self.nel_mp[0:self.N_mp] * (self.vx_mp[0:self.N_mp] * self.vx_mp[0:self.N_mp] + self.vy_mp[0:self.N_mp] * self.vy_mp[0:self.N_mp] + self.vz_mp[0:self.N_mp] * self.vz_mp[0:self.N_mp]))
 
                 new_nel_mp_ref = chrg / target_N_mp
                 if new_nel_mp_ref < self.nel_mp_ref_0:
@@ -135,25 +171,25 @@ class MP_system:
 
                 death_prob = float(self.N_mp - target_N_mp) / float(self.N_mp)
 
-                flag_keep = np.array(len(self.x_mp) * [False])
-                flag_keep[:self.N_mp] = (rand(self.N_mp) > death_prob)
-                self.N_mp = np.sum(flag_keep)
+                flag_keep = xp.zeros(len(self.x_mp), dtype=bool)
+                flag_keep[:self.N_mp] = (self.random_backend.rand(self.N_mp) > death_prob)
+                self.N_mp = _to_python_int(xp.sum(flag_keep))
 
-                self.x_mp[0:self.N_mp] = np.array(self.x_mp[flag_keep].copy())
-                self.y_mp[0:self.N_mp] = np.array(self.y_mp[flag_keep].copy())
-                self.z_mp[0:self.N_mp] = np.array(self.z_mp[flag_keep].copy())
-                self.vx_mp[0:self.N_mp] = np.array(self.vx_mp[flag_keep].copy())
-                self.vy_mp[0:self.N_mp] = np.array(self.vy_mp[flag_keep].copy())
-                self.vz_mp[0:self.N_mp] = np.array(self.vz_mp[flag_keep].copy())
-                self.nel_mp[0:self.N_mp] = np.array(self.nel_mp[flag_keep].copy())
+                self.x_mp[0:self.N_mp] = self.x_mp[flag_keep].copy()
+                self.y_mp[0:self.N_mp] = self.y_mp[flag_keep].copy()
+                self.z_mp[0:self.N_mp] = self.z_mp[flag_keep].copy()
+                self.vx_mp[0:self.N_mp] = self.vx_mp[flag_keep].copy()
+                self.vy_mp[0:self.N_mp] = self.vy_mp[flag_keep].copy()
+                self.vz_mp[0:self.N_mp] = self.vz_mp[flag_keep].copy()
+                self.nel_mp[0:self.N_mp] = self.nel_mp[flag_keep].copy()
 
                 self.nel_mp[self.N_mp:] = 0.0
 
                 if self.flag_lifetime_hist:
-                    self.t_last_impact[0:self.N_mp] = np.array(self.t_last_impact[flag_keep].copy())
+                    self.t_last_impact[0:self.N_mp] = self.t_last_impact[flag_keep].copy()
 
                 chrg_before = chrg
-                chrg_after = np.sum(self.nel_mp)
+                chrg_after = self._sum_to_float(self.nel_mp)
 
                 correct_fact = chrg_before / chrg_after
 
@@ -161,8 +197,8 @@ class MP_system:
 
                 self.nel_mp[0:self.N_mp] = self.nel_mp[0:self.N_mp] * correct_fact
 
-                chrg = np.sum(self.nel_mp)
-                erg = np.sum(0.5 / np.abs(self.charge / self.mass) * self.nel_mp[0:self.N_mp] * (self.vx_mp[0:self.N_mp] * self.vx_mp[0:self.N_mp] + self.vy_mp[0:self.N_mp] * self.vy_mp[0:self.N_mp] + self.vz_mp[0:self.N_mp] * self.vz_mp[0:self.N_mp]))
+                chrg = self._sum_to_float(self.nel_mp)
+                erg = self._sum_to_float(0.5 / xp.abs(self.charge / self.mass) * self.nel_mp[0:self.N_mp] * (self.vx_mp[0:self.N_mp] * self.vx_mp[0:self.N_mp] + self.vy_mp[0:self.N_mp] * self.vy_mp[0:self.N_mp] + self.vz_mp[0:self.N_mp] * self.vz_mp[0:self.N_mp]))
                 print('Cloud %s: Done SOFT regeneration. N_mp=%d Nel_tot=%1.2e En_tot=%1.2e'%(self.name, self.N_mp, chrg, erg))
 
     def check_for_soft_regeneration(self):
@@ -211,7 +247,7 @@ class MP_system:
             flag_clean = (abs(self.x_mp) > x_max)
             flag_keep = ~(flag_clean)
             flag_keep[self.N_mp:] = False
-            self.N_mp = np.sum(flag_keep)
+            self.N_mp = _to_python_int(np.sum(flag_keep))
 
             self.x_mp[0:self.N_mp] = np.array(self.x_mp[flag_keep].copy())
             self.y_mp[0:self.N_mp] = np.array(self.y_mp[flag_keep].copy())
@@ -376,7 +412,7 @@ class MP_system:
                 self.vx_mp[self.N_mp:self.N_mp + n_add_step] = vx_temp
                 self.vy_mp[self.N_mp:self.N_mp + n_add_step] = vy_temp
                 self.vz_mp[self.N_mp:self.N_mp + n_add_step] = vz_temp
-                self.N_mp = self.N_mp + n_add_step
+                self.N_mp = _to_python_int(self.N_mp + n_add_step)
 
                 intnum_MP_in_cell[flag_add] = intnum_MP_in_cell[flag_add] - 1
                 flag_add = intnum_MP_in_cell > 0
@@ -402,38 +438,39 @@ class MP_system:
             if y_min is None:
                 y_min = -self.chamb.y_aper
 
-            v0 = -np.sqrt(2. * (E_init / 3.) * np.abs(self.charge) / self.mass)
+            xp = self.array_backend
+            v0 = -xp.sqrt(2. * (E_init / 3.) * xp.abs(self.charge) / self.mass)
 
             N_new_MP = DNel / self.nel_mp_ref
             Nint_new_MP = int(np.floor(N_new_MP))
             rest = N_new_MP - Nint_new_MP
-            Nint_new_MP = Nint_new_MP + int(rand() < rest)
+            Nint_new_MP = Nint_new_MP + int(self.random_backend.rand() < rest)
 
             if Nint_new_MP > 0:
 
-                x_temp = (x_max - x_min) * rand(Nint_new_MP) + x_min
-                y_temp = (y_max - y_min) * rand(Nint_new_MP) + y_min
+                x_temp = (x_max - x_min) * self.random_backend.rand(Nint_new_MP) + x_min
+                y_temp = (y_max - y_min) * self.random_backend.rand(Nint_new_MP) + y_min
 
                 flag_np = self.chamb.is_outside(x_temp, y_temp)  # (((x_temp/x_aper)**2 + (y_temp/y_aper)**2)>=1);
-                Nout = np.sum(flag_np)
+                Nout = _to_python_int(xp.sum(flag_np))
                 while(Nout > 0):
-                    x_temp[flag_np] = (x_max - x_min) * rand(Nout) + x_min
-                    y_temp[flag_np] = (y_max - y_min) * rand(Nout) + y_min
+                    x_temp[flag_np] = (x_max - x_min) * self.random_backend.rand(Nout) + x_min
+                    y_temp[flag_np] = (y_max - y_min) * self.random_backend.rand(Nout) + y_min
                     flag_np = self.chamb.is_outside(x_temp, y_temp)  # (((x_temp/x_aper)**2 + (y_temp/y_aper)**2)>=1);
-                    Nout = np.sum(flag_np)
+                    Nout = _to_python_int(xp.sum(flag_np))
 
                 self.x_mp[self.N_mp:self.N_mp + Nint_new_MP] = x_temp
                 #Be careful to the indexing when translating to python
                 self.y_mp[self.N_mp:self.N_mp + Nint_new_MP] = y_temp
                 self.z_mp[self.N_mp:self.N_mp + Nint_new_MP] = 0.
                 #randn(Nint_new_MP,1)
-                self.vx_mp[self.N_mp:self.N_mp + Nint_new_MP] = v0 * (rand() - 0.5)
+                self.vx_mp[self.N_mp:self.N_mp + Nint_new_MP] = v0 * (self.random_backend.rand() - 0.5)
                 #if you note a towards down polarization look here
-                self.vy_mp[self.N_mp:self.N_mp + Nint_new_MP] = v0 * (rand() - 0.5)
-                self.vz_mp[self.N_mp:self.N_mp + Nint_new_MP] = v0 * (rand() - 0.5)
+                self.vy_mp[self.N_mp:self.N_mp + Nint_new_MP] = v0 * (self.random_backend.rand() - 0.5)
+                self.vz_mp[self.N_mp:self.N_mp + Nint_new_MP] = v0 * (self.random_backend.rand() - 0.5)
                 self.nel_mp[self.N_mp:self.N_mp + Nint_new_MP] = self.nel_mp_ref
 
-                self.N_mp = int(self.N_mp + Nint_new_MP)
+                self.N_mp = _to_python_int(self.N_mp + Nint_new_MP)
 
                 if self.flag_lifetime_hist:
                     self.t_last_impact[self.N_mp:self.N_mp + Nint_new_MP] = -1
@@ -452,18 +489,19 @@ class MP_system:
         if y_min is None:
             y_min = -self.chamb.y_aper
 
-        v0 = -np.sqrt(2. * (E_init / 3.) * np.abs(self.charge) / self.mass)
+        xp = self.array_backend
+        v0 = -xp.sqrt(2. * (E_init / 3.) * xp.abs(self.charge) / self.mass)
 
         N_new_MP = n_ele * (x_max - x_min) * (y_max - y_min) / self.nel_mp_ref
         Nint_new_MP = int(np.floor(N_new_MP))
         rest = N_new_MP - Nint_new_MP
-        Nint_new_MP = Nint_new_MP + int(rand() < rest)
+        Nint_new_MP = Nint_new_MP + int(self.random_backend.rand() < rest)
 
         if Nint_new_MP > 0:
 
-            x_temp = (x_max - x_min) * rand(Nint_new_MP) + x_min
-            y_temp = (y_max - y_min) * rand(Nint_new_MP) + y_min
-
+            x_temp = (x_max - x_min) * self.random_backend.rand(Nint_new_MP) + x_min
+            y_temp = (y_max - y_min) * self.random_backend.rand(Nint_new_MP) + y_min
+            print(self.use_gpu)
             flag_keep = ~self.chamb.is_outside(x_temp, y_temp)  # (((x_temp/x_aper)**2 + (y_temp/y_aper)**2)>=1);
             x_temp = x_temp[flag_keep]
             y_temp = y_temp[flag_keep]
@@ -474,16 +512,16 @@ class MP_system:
             self.y_mp[self.N_mp:self.N_mp + Nint_new_MP] = y_temp
             self.z_mp[self.N_mp:self.N_mp + Nint_new_MP] = 0.
             #randn(Nint_new_MP,1)
-            self.vx_mp[self.N_mp:self.N_mp + Nint_new_MP] = v0 * (rand() - 0.5)
+            self.vx_mp[self.N_mp:self.N_mp + Nint_new_MP] = v0 * (self.random_backend.rand() - 0.5)
             #if you note a towards down polarization look here
-            self.vy_mp[self.N_mp:self.N_mp + Nint_new_MP] = v0 * (rand() - 0.5)
-            self.vz_mp[self.N_mp:self.N_mp + Nint_new_MP] = v0 * (rand() - 0.5)
+            self.vy_mp[self.N_mp:self.N_mp + Nint_new_MP] = v0 * (self.random_backend.rand() - 0.5)
+            self.vz_mp[self.N_mp:self.N_mp + Nint_new_MP] = v0 * (self.random_backend.rand() - 0.5)
             self.nel_mp[self.N_mp:self.N_mp + Nint_new_MP] = self.nel_mp_ref
 
         if self.flag_lifetime_hist:
             self.t_last_impact[self.N_mp:self.N_mp + Nint_new_MP] = -1
 
-        self.N_mp = int(self.N_mp + Nint_new_MP)
+        self.N_mp = _to_python_int(self.N_mp + Nint_new_MP)
 
     def get_positions(self):
             return MP_positions(self.x_mp[:self.N_mp], self.y_mp[:self.N_mp], self.z_mp[:self.N_mp])
@@ -498,7 +536,7 @@ class MP_system:
         self.vy_mp[N_mp_old:N_mp_new] = vy
         self.vz_mp[N_mp_old:N_mp_new] = vz
         self.nel_mp[N_mp_old:N_mp_new] = nel_new_mp
-        self.N_mp = N_mp_new
+        self.N_mp = _to_python_int(N_mp_new)
 
         if self.flag_lifetime_hist:
             self.t_last_impact[N_mp_old:N_mp_new] = t_last_impact
@@ -510,35 +548,50 @@ class MP_system:
             dict_MP_init = sio.loadmat(filename_MPs)
         else:
             dict_MP_init = filename_MPs
-        
-        Nint_new_MP = int(dict_MP_init['N_mp'].item() if hasattr(dict_MP_init['N_mp'],"item") else dict_MP_init['N_mp'])
 
-        self.x_mp[self.N_mp:self.N_mp + Nint_new_MP] = np.squeeze(dict_MP_init['x_mp'])
-        self.y_mp[self.N_mp:self.N_mp + Nint_new_MP] = np.squeeze(dict_MP_init['y_mp'])
-        self.z_mp[self.N_mp:self.N_mp + Nint_new_MP] = np.squeeze(dict_MP_init['z_mp'])
-        self.vx_mp[self.N_mp:self.N_mp + Nint_new_MP] = np.squeeze(dict_MP_init['vx_mp'])
-        self.vy_mp[self.N_mp:self.N_mp + Nint_new_MP] = np.squeeze(dict_MP_init['vy_mp'])
-        self.vz_mp[self.N_mp:self.N_mp + Nint_new_MP] = np.squeeze(dict_MP_init['vz_mp'])
-        self.nel_mp[self.N_mp:self.N_mp + Nint_new_MP] = np.squeeze(dict_MP_init['nel_mp'])
+        Nint_new_MP = int(dict_MP_init['N_mp'].item() if hasattr(dict_MP_init['N_mp'], "item") else dict_MP_init['N_mp'])
+        if self.use_gpu:
+            self.x_mp[self.N_mp:self.N_mp + Nint_new_MP] = cp.asarray(np.squeeze(dict_MP_init['x_mp']))
+            self.y_mp[self.N_mp:self.N_mp + Nint_new_MP] = cp.asarray(np.squeeze(dict_MP_init['y_mp']))
+            self.z_mp[self.N_mp:self.N_mp + Nint_new_MP] = cp.asarray(np.squeeze(dict_MP_init['z_mp']))
+            self.vx_mp[self.N_mp:self.N_mp + Nint_new_MP] = cp.asarray(np.squeeze(dict_MP_init['vx_mp']))
+            self.vy_mp[self.N_mp:self.N_mp + Nint_new_MP] = cp.asarray(np.squeeze(dict_MP_init['vy_mp']))
+            self.vz_mp[self.N_mp:self.N_mp + Nint_new_MP] = cp.asarray(np.squeeze(dict_MP_init['vz_mp']))
+            self.nel_mp[self.N_mp:self.N_mp + Nint_new_MP] = cp.asarray(np.squeeze(dict_MP_init['nel_mp']))
 
-        if self.flag_lifetime_hist:
-            if 't_last_impact' in list(dict_MP_init.keys()):
-                self.t_last_impact[self.N_mp:self.N_mp + Nint_new_MP] = np.squeeze(
-                    dict_MP_init['t_last_impact'])
-            else:
-                self.t_last_impact[self.N_mp:self.N_mp + Nint_new_MP] = -1
+            if self.flag_lifetime_hist:
+                if 't_last_impact' in list(dict_MP_init.keys()):
+                    self.t_last_impact[self.N_mp:self.N_mp + Nint_new_MP] = cp.asarray(np.squeeze(
+                        dict_MP_init['t_last_impact']))
+                else:
+                    self.t_last_impact[self.N_mp:self.N_mp + Nint_new_MP] = -1
+        else:
+            self.x_mp[self.N_mp:self.N_mp + Nint_new_MP] = np.squeeze(dict_MP_init['x_mp'])
+            self.y_mp[self.N_mp:self.N_mp + Nint_new_MP] = np.squeeze(dict_MP_init['y_mp'])
+            self.z_mp[self.N_mp:self.N_mp + Nint_new_MP] = np.squeeze(dict_MP_init['z_mp'])
+            self.vx_mp[self.N_mp:self.N_mp + Nint_new_MP] = np.squeeze(dict_MP_init['vx_mp'])
+            self.vy_mp[self.N_mp:self.N_mp + Nint_new_MP] = np.squeeze(dict_MP_init['vy_mp'])
+            self.vz_mp[self.N_mp:self.N_mp + Nint_new_MP] = np.squeeze(dict_MP_init['vz_mp'])
+            self.nel_mp[self.N_mp:self.N_mp + Nint_new_MP] = np.squeeze(dict_MP_init['nel_mp'])
+
+            if self.flag_lifetime_hist:
+                if 't_last_impact' in list(dict_MP_init.keys()):
+                    self.t_last_impact[self.N_mp:self.N_mp + Nint_new_MP] = np.squeeze(
+                        dict_MP_init['t_last_impact'])
+                else:
+                    self.t_last_impact[self.N_mp:self.N_mp + Nint_new_MP] = -1
 
         self.N_mp = int(self.N_mp + Nint_new_MP)
 
     def extract_dict(self):
         dict_MP = {
-            'x_mp': self.x_mp[:self.N_mp].copy(),
-            'y_mp': self.y_mp[:self.N_mp].copy(),
-            'z_mp': self.z_mp[:self.N_mp].copy(),
-            'vx_mp': self.vx_mp[:self.N_mp].copy(),
-            'vy_mp': self.vy_mp[:self.N_mp].copy(),
-            'vz_mp': self.vz_mp[:self.N_mp].copy(),
-            'nel_mp': self.nel_mp[:self.N_mp].copy(),
+            'x_mp': cp.asnumpy(self.x_mp[:self.N_mp]) if self.use_gpu else self.x_mp[:self.N_mp].copy(),
+            'y_mp': cp.asnumpy(self.y_mp[:self.N_mp]) if self.use_gpu else self.y_mp[:self.N_mp].copy(),
+            'z_mp': cp.asnumpy(self.z_mp[:self.N_mp]) if self.use_gpu else self.z_mp[:self.N_mp].copy(),
+            'vx_mp': cp.asnumpy(self.vx_mp[:self.N_mp]) if self.use_gpu else self.vx_mp[:self.N_mp].copy(),
+            'vy_mp': cp.asnumpy(self.vy_mp[:self.N_mp]) if self.use_gpu else self.vy_mp[:self.N_mp].copy(),
+            'vz_mp': cp.asnumpy(self.vz_mp[:self.N_mp]) if self.use_gpu else self.vz_mp[:self.N_mp].copy(),
+            'nel_mp': cp.asnumpy(self.nel_mp[:self.N_mp]) if self.use_gpu else self.nel_mp[:self.N_mp].copy(),
             'N_mp': self.N_mp,
         }
         return dict_MP
@@ -546,3 +599,5 @@ class MP_system:
     def init_from_dict(self, dict_MP):
         self.N_mp = 0
         self.add_from_file(dict_MP)
+
+# %%

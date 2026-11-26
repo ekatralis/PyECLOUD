@@ -9,6 +9,8 @@ from ._version import __version__
 import pickle
 import numpy as np
 import os
+import cupy as cp
+import time
 
 
 class BuildupSimulation(object):
@@ -58,6 +60,7 @@ class BuildupSimulation(object):
         self.checkpoint_folder = checkpoint_folder
         self.flag_em_tracking = spacech_ele.flag_em_tracking
         self.cross_ion = cross_ion
+        self.current_sim_time = time.time()
 
         self.flag_reinterp_fields_at_substeps = flag_reinterp_fields_at_substeps
         print(f"Reinterp fields at substeps: {self.flag_reinterp_fields_at_substeps}")
@@ -110,6 +113,9 @@ class BuildupSimulation(object):
                     "**** Done pass_numb = %d/%d\n"
                     % (beamtim.pass_numb, beamtim.N_pass_tot)
                 )
+
+                print("Time for last pass: %.2f sec" % (time.time() - self.current_sim_time))
+                self.current_sim_time = time.time()
 
     def sim_time_step(
         self,
@@ -199,9 +205,14 @@ class BuildupSimulation(object):
         else:
             ## Compute electron space charge electric field
             Ex_sc_n, Ey_sc_n = self.spacech_ele.get_sc_eletric_field(MP_e)
-            Bx_sc_n = np.asarray([0.0])
-            By_sc_n = np.asarray([0.0])
-            Bz_sc_n = np.asarray([0.0])
+            if getattr(MP_e, "use_gpu", False):
+                Bx_sc_n = 0.0
+                By_sc_n = 0.0
+                Bz_sc_n = 0.0
+            else:
+                Bx_sc_n = 0.0
+                By_sc_n = 0.0
+                Bz_sc_n = 0.0
 
         return Ex_sc_n, Ey_sc_n, Bx_sc_n, By_sc_n, Bz_sc_n
 

@@ -6,6 +6,7 @@
 import numpy as np
 from scipy.constants import epsilon_0
 from scipy.constants import e as qe
+import cupy as cp
 
 na = lambda x: np.array([x])
 
@@ -14,9 +15,18 @@ class space_charge:
     #@profile
 
     def __init__(self, chamb, Dh, Dt_sc=None, PyPICmode='FiniteDifferences_ShortleyWeller' , sparse_solver='PyKLU',
+                 use_gpu=False,
                  f_telescope=None, target_grid=None, N_nodes_discard=None, N_min_Dh_main=None, Dh_U_eV=None):
 
         print('Start space charge init.')
+        self.flagGPU = False
+        self.array_backend = np
+        if use_gpu and PyPICmode == 'FiniteDifferences_ShortleyWeller':
+            PyPICmode = 'CUDAFiniteDifferences_ShortleyWeller'
+        elif use_gpu and PyPICmode == 'FiniteDifferences_Staircase':
+            PyPICmode = 'CUDAFiniteDifferences_Staircase'
+        elif use_gpu and PyPICmode == 'ShortleyWeller_WithTelescopicGrids':
+            PyPICmode = 'CUDAShortleyWeller_WithTelescopicGrids'
 
         if PyPICmode == 'FiniteDifferences_ShortleyWeller':
             import PyPIC.FiniteDifferences_ShortleyWeller_SquareGrid as PIC_FDSW
@@ -59,8 +69,35 @@ class space_charge:
             #To be replaced by a property to make it general (from PyPIC modules not having xn, yn)
             self.xn = None  # not implemented in this mode (for now)
             self.yn = None  # not implemented in this mode (for now)
+        elif PyPICmode == 'CUDAShortleyWeller_WithTelescopicGrids':
+            sparse_solver_GPU = "cuDSS"
+            self.flagGPU = True
+            import PyPIC.CUDAFiniteDifferences_ShortleyWeller_SquareGrid as PIC_FDSW
+            PyPICmain = PIC_FDSW.FiniteDifferences_ShortleyWeller_SquareGrid(chamb=chamb, Dh=Dh, sparse_solver=sparse_solver_GPU)
+            import PyPIC.CUDAMultiGrid as PIC_MG
+            self.PyPICobj = PIC_MG.AddTelescopicGrids(pic_main=PyPICmain, f_telescope=f_telescope, target_grid=target_grid,
+                                                      N_nodes_discard=N_nodes_discard, N_min_Dh_main=N_min_Dh_main, sparse_solver=sparse_solver_GPU)
+            self.xn = None  # not implemented in this mode (for now)
+            self.yn = None  # not implemented in this mode (for now)
+        elif PyPICmode == 'CUDAFiniteDifferences_ShortleyWeller':
+            self.flagGPU = True
+            import PyPIC.CUDAFiniteDifferences_ShortleyWeller_SquareGrid as PIC_FDSW
+            self.PyPICobj = PIC_FDSW.FiniteDifferences_ShortleyWeller_SquareGrid(
+                chamb=chamb, Dh=Dh, sparse_solver='cuDSS')
+            self.xn = self.PyPICobj.xn
+            self.yn = self.PyPICobj.yn
+        elif PyPICmode == 'CUDAFiniteDifferences_Staircase':
+            self.flagGPU = True
+            import PyPIC.CUDAFiniteDifferences_Staircase_SquareGrid as PIC_FDSQ
+            self.PyPICobj = PIC_FDSQ.FiniteDifferences_Staircase_SquareGrid(
+                chamb=chamb, Dh=Dh, sparse_solver='cupy_splu')
+            self.xn = self.PyPICobj.xn
+            self.yn = self.PyPICobj.yn
         else:
             raise ValueError('PyPICmode not recognized')
+
+        if self.flagGPU:
+            self.array_backend = cp
 
         self.Dh = self.PyPICobj.Dh
         self.xg = self.PyPICobj.xg
@@ -127,7 +164,10 @@ class space_charge:
     #@profile
     def recompute_spchg_efield(self, MP_e, flag_solve=True, flag_reset=True):
         # scatter
-        self.PyPICobj.scatter(MP_e.x_mp[0:MP_e.N_mp], MP_e.y_mp[0:MP_e.N_mp], MP_e.nel_mp[0:MP_e.N_mp], charge=MP_e.charge, flag_add=not(flag_reset))
+        if not self.flagGPU:
+            self.PyPICobj.scatter(MP_e.x_mp[0:MP_e.N_mp], MP_e.y_mp[0:MP_e.N_mp], MP_e.nel_mp[0:MP_e.N_mp], charge=MP_e.charge, flag_add=not(flag_reset))
+        else:
+            self.PyPICobj.scatter(cp.asarray(MP_e.x_mp[0:MP_e.N_mp]), cp.asarray(MP_e.y_mp[0:MP_e.N_mp]), cp.asarray(MP_e.nel_mp[0:MP_e.N_mp]), charge=MP_e.charge, flag_add=not(flag_reset))
         # solve
         if flag_solve:
 

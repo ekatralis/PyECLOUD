@@ -104,6 +104,7 @@ parameters_dict = {
             'Dh_electric_energy': None,
             'sparse_solver': 'PyKLU',
             'PyPICmode'    : 'FiniteDifferences_ShortleyWeller',
+            'use_gpu': False,
             'flag_reinterp_fields_at_substeps': False,
 
             # Multigrid parameters
