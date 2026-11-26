@@ -13,7 +13,13 @@ from scipy.constants import c
 
 from . import myloadmat_to_obj as mlm
 from . import buildup_simulation as bsim
+import cupy as cp
 
+def to_np_array(x):
+    if hasattr(x, "get"):
+        return x.get() 
+    else:         
+        return x
 
 class Empty(object):
     pass
@@ -22,12 +28,13 @@ class Empty(object):
 class DummyBeamTim(object):
     """Dummy beam-timing class to interface with buildup simulation"""
 
-    def __init__(self, PyPIC_state):
+    def __init__(self, PyPIC_state, flagGPU: bool = False):
         self.PyPIC_state = PyPIC_state
 
         self.b_spac = 0.0
         self.pass_numb = 0
         self.N_pass_tot = 1
+        self.flagGPU = flagGPU
 
     def get_beam_eletric_field(self, MP_e):
         if MP_e.N_mp > 0:
@@ -36,9 +43,14 @@ class DummyBeamTim(object):
                 Ey_n_beam = 0.0 * MP_e.y_mp[0 : MP_e.N_mp]
             else:
                 # compute beam electric field
-                Ex_n_beam, Ey_n_beam = self.PyPIC_state.gather(
-                    MP_e.x_mp[0 : MP_e.N_mp], MP_e.y_mp[0 : MP_e.N_mp]
-                )
+                if not self.flagGPU:
+                    Ex_n_beam, Ey_n_beam = self.PyPIC_state.gather(
+                        MP_e.x_mp[0 : MP_e.N_mp], MP_e.y_mp[0 : MP_e.N_mp]
+                    )
+                else:
+                    Ex_n_beam, Ey_n_beam = self.PyPIC_state.gather(
+                        MP_e.x_mp[0 : MP_e.N_mp], MP_e.y_mp[0 : MP_e.N_mp]
+                    )
         else:
             Ex_n_beam = 0.0
             Ey_n_beam = 0.0
@@ -306,6 +318,7 @@ class Ecloud(object):
             self.finalize_and_reinitialize = self._finalize_and_reinitialize
 
         self.spacech_ele = self.cloudsim.spacech_ele  # For backwards compatibility
+        self.flagGPU = self.cloudsim.spacech_ele.flagGPU
 
         self.kick_mode_for_beam_field = kick_mode_for_beam_field
         self.beam_monitor = beam_monitor
@@ -500,16 +513,24 @@ class Ecloud(object):
             else:
 
                 # beam field
-                self.beam_PyPIC_state.scatter(
-                    x_mp=slic.x[ix] + self.x_beam_offset,
-                    y_mp=slic.y[ix] + self.y_beam_offset,
-                    nel_mp=slic.x[ix] * 0.0 + slic.particlenumber_per_mp / dz,
-                    charge=slic.charge,
-                )
-                self.cloudsim.spacech_ele.PyPICobj.solve_states([self.beam_PyPIC_state])
-
+                if not self.flagGPU:
+                    self.beam_PyPIC_state.scatter(
+                        x_mp=slic.x[ix] + self.x_beam_offset,
+                        y_mp=slic.y[ix] + self.y_beam_offset,
+                        nel_mp=slic.x[ix] * 0.0 + slic.particlenumber_per_mp / dz,
+                        charge=slic.charge,
+                    )
+                    self.cloudsim.spacech_ele.PyPICobj.solve_states([self.beam_PyPIC_state])
+                else:
+                    self.beam_PyPIC_state.scatter(
+                        x_mp=cp.array(slic.x[ix] + self.x_beam_offset),
+                        y_mp=cp.array(slic.y[ix] + self.y_beam_offset),
+                        nel_mp=cp.array(slic.x[ix] * 0.0 + slic.particlenumber_per_mp / dz),
+                        charge=cp.array(slic.charge),
+                    )
+                    self.cloudsim.spacech_ele.PyPICobj.solve_states([self.beam_PyPIC_state])
                 # build dummy beamtim object
-                dummybeamtim = DummyBeamTim(self.beam_PyPIC_state)
+                dummybeamtim = DummyBeamTim(self.beam_PyPIC_state, flagGPU=self.flagGPU)
 
                 dummybeamtim.lam_t_curr = np.mean(
                     slic.particlenumber_per_mp / dz
@@ -551,9 +572,14 @@ class Ecloud(object):
             if interact_with_EC:
                 # Build MP_system-like object with beam coordinates
                 MP_p = Empty()
-                MP_p.x_mp = slic.x[ix] + self.x_beam_offset
-                MP_p.y_mp = slic.y[ix] + self.y_beam_offset
-                MP_p.N_mp = len(slic.x[ix])
+                if self.flagGPU:
+                    MP_p.x_mp = cp.array(slic.x[ix] + self.x_beam_offset)
+                    MP_p.y_mp = cp.array(slic.y[ix] + self.y_beam_offset)
+                    MP_p.N_mp = len(slic.x[ix])
+                else:
+                    MP_p.x_mp = slic.x[ix] + self.x_beam_offset
+                    MP_p.y_mp = slic.y[ix] + self.y_beam_offset
+                    MP_p.N_mp = len(slic.x[ix])
 
                 ## compute cloud field on beam particles
                 Ex_sc_p, Ey_sc_p = spacech_ele.get_sc_eletric_field(MP_p)
@@ -565,9 +591,9 @@ class Ecloud(object):
                     * self.L_ecloud
                 )
                 if self.enable_kick_x:
-                    slic.xp[ix] += fact_kick * Ex_sc_p
+                    slic.xp[ix] += fact_kick * to_np_array(Ex_sc_p)
                 if self.enable_kick_y:
-                    slic.yp[ix] += fact_kick * Ey_sc_p
+                    slic.yp[ix] += fact_kick * to_np_array(Ey_sc_p)
 
             ## Diagnostics
             MPe_for_save = self.cloudsim.cloud_list[0].MP_e
