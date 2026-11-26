@@ -29,31 +29,23 @@ def sec_energy_hilleret_model2(switch_no_increase_energy, Ngen, sigmafit, mufit,
     if switch_no_increase_energy == 0:
         en_eV = random_backend.lognormal(mufit, sigmafit, Ngen)
         flag_above_th = (en_eV > E_th)
-        Nabove_th = backend_context.count_nonzero(flag_above_th)
-
-        while Nabove_th > 0:
-            en_eV[flag_above_th] = random_backend.lognormal(mufit, sigmafit, Nabove_th)
-
+        while backend_context.any(flag_above_th):
+            en_eV = array_backend.where(flag_above_th, random_backend.lognormal(mufit, sigmafit, Ngen), en_eV)
             flag_above_th = (en_eV > E_th)
-            Nabove_th = backend_context.count_nonzero(flag_above_th)
 
     elif switch_no_increase_energy == 2:  # Cut emitted energy at En_impact_eV
-        En_emit_max = En_impact_eV.copy()
-        En_emit_max[En_impact_eV > E_th] = E_th
+        En_emit_max = array_backend.minimum(En_impact_eV, E_th)
 
         flag_low_energy = En_impact_eV < thresh_low_energy
 
         en_eV = random_backend.lognormal(mufit, sigmafit, Ngen)
         flag_above_th = ((en_eV > En_emit_max) & (~flag_low_energy))
-        Nabove_th = backend_context.count_nonzero(flag_above_th)
-        while Nabove_th > 0:
-            en_eV[flag_above_th] = random_backend.lognormal(mufit, sigmafit, Nabove_th)
-
+        while backend_context.any(flag_above_th):
+            en_eV = array_backend.where(flag_above_th, random_backend.lognormal(mufit, sigmafit, Ngen), en_eV)
             flag_above_th = ((en_eV > En_emit_max) & (~flag_low_energy))
-            Nabove_th = backend_context.count_nonzero(flag_above_th)
 
-        N_low_ene = backend_context.count_nonzero(flag_low_energy)
-        en_eV[flag_low_energy] = En_impact_eV[flag_low_energy] * array_backend.sqrt(random_backend.rand(N_low_ene))  # Linear PDF for impacting energies < 1 eV
+        # Linear PDF for impacting energies < 1 eV
+        en_eV = array_backend.where(flag_low_energy, En_impact_eV * array_backend.sqrt(random_backend.rand(Ngen)), en_eV)
 
     elif switch_no_increase_energy == 1:
 
@@ -128,22 +120,25 @@ def velocities_angle_cosine_2D(N_new_MP, En_gen, Norm_x, Norm_y, mass, backend_c
 # Avoid code duplication
 
 
-def _velocities_angle(N_new_MP, En_gen, Norm_x, Norm_y, sin_theta_p, mass, backend_context):
-    array_backend = backend_context.array_backend
-    random_backend = backend_context.random_backend
-    v_gen_mod = array_backend.sqrt(2. * qe / mass * En_gen)
+def _velocities_angle_kernel(xp, En_gen, Norm_x, Norm_y, sin_theta_p, u_phi, mass):
+    v_gen_mod = xp.sqrt(2. * qe / mass * En_gen)
 
-    phi_p = random_backend.rand(N_new_MP) * 2 * np.pi
-    sin_phi_p = array_backend.sin(phi_p)
-    cos_phi_p = array_backend.cos(phi_p)
+    phi_p = u_phi * 2 * np.pi
+    sin_phi_p = xp.sin(phi_p)
+    cos_phi_p = xp.cos(phi_p)
 
-    cos_theta_p = array_backend.sqrt(1 - sin_theta_p**2)
+    cos_theta_p = xp.sqrt(1 - sin_theta_p**2)
 
     vx_gen = v_gen_mod * (cos_theta_p * Norm_x + sin_theta_p * sin_phi_p * Norm_y)
     vy_gen = v_gen_mod * (cos_theta_p * Norm_y - sin_theta_p * sin_phi_p * Norm_x)
     vz_gen = v_gen_mod * (sin_theta_p * cos_phi_p)
 
     return vx_gen, vy_gen, vz_gen
+
+
+def _velocities_angle(N_new_MP, En_gen, Norm_x, Norm_y, sin_theta_p, mass, backend_context):
+    u_phi = backend_context.random_backend.rand(N_new_MP)
+    return backend_context.fuse(_velocities_angle_kernel)(En_gen, Norm_x, Norm_y, sin_theta_p, u_phi, mass)
 
 
 def velocities_angle_normal_emission(N_new_MP, En_gen, Norm_x, Norm_y, mass, backend_context=None):

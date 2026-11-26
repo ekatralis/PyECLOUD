@@ -33,10 +33,11 @@ class photoemission_base(object):
             lambda_t = self.mean_lambda
 
         DNel = k_pe_st * c * lambda_t * Dt
-        N_new_MP = self.backend_context.scalar_to_float(DNel / nel_mp_ref)
+        N_new_MP = DNel / nel_mp_ref
         Nint_new_MP = int(N_new_MP)
         rest = N_new_MP - Nint_new_MP
-        return int(Nint_new_MP + int(self.backend_context.scalar_to_float(self.random_backend.rand()) < rest))
+        # Scalar draw on the host, avoiding a device synchronization at each step
+        return Nint_new_MP + int(np.random.rand() < rest)
 
     def gen_energy_and_set_MPs(self, Nint_new_MP, x_in, y_in, x_out, y_out, MP_e):
         # Assumes convex_chamber

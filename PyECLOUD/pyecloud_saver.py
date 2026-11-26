@@ -777,29 +777,30 @@ class pyecloud_saver:
             self.t[self.i_last_save] = beamtim.tt_curr
             self.lam_t_array[self.i_last_save] = beamtim.lam_t_curr
 
-            self.Nel_imp_time[self.i_last_save] = self.Nel_impact_last_step_group
-            self.Nel_emit_time[self.i_last_save] = self.Nel_emit_last_step_group
-            self.En_imp_eV_time[self.i_last_save] = self.En_imp_last_step_group_eV
-            self.En_emit_eV_time[self.i_last_save] = self.En_emit_last_step_group_eV
-
-            self.Nel_impact_last_step_group = 0
-            self.Nel_emit_last_step_group = 0
-            self.En_imp_last_step_group_eV = 0
-            self.En_emit_last_step_group_eV = 0
-
             # Reductions are computed where the macroparticles live and
             # moved to the host with a single transfer
             xp = MP_e.backend_context.array_backend
             N_mp = MP_e.N_mp
             x_mp, y_mp, nel_mp = MP_e.x_mp[0:N_mp], MP_e.y_mp[0:N_mp], MP_e.nel_mp[0:N_mp]
             vx_mp, vy_mp, vz_mp = MP_e.vx_mp[0:N_mp], MP_e.vy_mp[0:N_mp], MP_e.vz_mp[0:N_mp]
-            reductions = [xp.sum(nel_mp),
+            reductions = [xp.asarray(self.Nel_impact_last_step_group),
+                          xp.asarray(self.Nel_emit_last_step_group),
+                          xp.asarray(self.En_imp_last_step_group_eV),
+                          xp.asarray(self.En_emit_last_step_group_eV),
+                          xp.sum(nel_mp),
                           xp.sum(0.5 * MP_e.mass / qe * nel_mp * (vx_mp * vx_mp + vy_mp * vy_mp + vz_mp * vz_mp)),
                           xp.sum(nel_mp[(x_mp**2 + y_mp**2) < self.r_center**2])]
             if self.flag_el_dens_probes:
                 reductions += [xp.sum(nel_mp[((x_mp - self.x_el_dens_probes[ii])**2 + (y_mp - self.y_el_dens_probes[ii])**2) < self.r_el_dens_probes[ii]**2])
                                for ii in range(self.N_el_dens_probes)]
-            Nel_tot, En_kin_eV, nel_center, *nel_probes = _to_host(xp.stack(reductions))
+            (self.Nel_imp_time[self.i_last_save], self.Nel_emit_time[self.i_last_save],
+             self.En_imp_eV_time[self.i_last_save], self.En_emit_eV_time[self.i_last_save],
+             Nel_tot, En_kin_eV, nel_center, *nel_probes) = _to_host(xp.stack(reductions))
+
+            self.Nel_impact_last_step_group = 0
+            self.Nel_emit_last_step_group = 0
+            self.En_imp_last_step_group_eV = 0
+            self.En_emit_last_step_group_eV = 0
 
             self.Nel_timep[self.i_last_save] = Nel_tot
             self.En_kin_eV_time[self.i_last_save] = En_kin_eV

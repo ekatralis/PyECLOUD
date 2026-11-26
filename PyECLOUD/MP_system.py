@@ -149,7 +149,7 @@ class MP_system:
             print(('Cloud %s: nel_mp_ref set to nel_mp_ref_0'%self.name))
 
     def set_nel_mp_ref(self, val):
-        self.nel_mp_ref = val
+        self.nel_mp_ref = float(val)
         self.nel_mp_split = self.fact_split * val
         self.nel_mp_cl_th = self.fact_clean * val
 

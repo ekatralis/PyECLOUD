@@ -3,6 +3,8 @@
 # Copyright (c) CERN, 2011.                   #
 # ########################################### #
 
+import functools
+
 import numpy as np
 import numpy.random as np_random
 import cupy as cp
@@ -13,6 +15,7 @@ class BackendContext(object):
         self.use_gpu = bool(use_gpu)
         self.array_backend = cp if self.use_gpu else np
         self.random_backend = cp.random if self.use_gpu else np_random
+        self._fused = {}
 
     def to_numpy(self, values):
         if self.use_gpu:
@@ -32,28 +35,27 @@ class BackendContext(object):
         return bool(self.array_backend.any(values).item())
 
     def repeat(self, values, repeats):
+        # cupy.repeat does not support an array of repeats
         if not self.use_gpu:
-            return self.array_backend.repeat(values, repeats)
+            return np.repeat(values, repeats)
+        offsets = cp.cumsum(repeats)
+        total = int(offsets[-1]) if len(offsets) > 0 else 0
+        return values[cp.searchsorted(offsets, cp.arange(total), side='right')]
 
-        if np.isscalar(repeats):
-            return self.array_backend.repeat(values, int(repeats))
-
-        counts = repeats
-        if getattr(counts, "ndim", 0) == 0:
-            return self.array_backend.repeat(values, int(self.scalar_to_float(counts)))
-
-        counts_i64 = counts.astype(self.array_backend.int64, copy=False)
-        total = int(self.scalar_to_float(self.array_backend.sum(counts_i64)))
-        if total == 0:
-            return values[:0].copy()
-
-        offsets = self.array_backend.cumsum(counts_i64, dtype=self.array_backend.int64)
-        take_idx = self.array_backend.searchsorted(
-            offsets,
-            self.array_backend.arange(total, dtype=self.array_backend.int64),
-            side='right',
-        )
-        return values[take_idx]
+    def fuse(self, func):
+        """Bind an elementwise function `func(xp, *args)` to the array backend.
+        On GPU the function is compiled into a single fused kernel."""
+        if func not in self._fused:
+            @functools.wraps(func)
+            def bound(*args):
+                return func(self.array_backend, *args)
+            if self.use_gpu:
+                fused = cp.fuse()(bound)
+                # Python floats are weakly typed in cupy.fuse and expressions involving
+                # only scalars lose precision: pass them as float64
+                bound = lambda *args: fused(*(np.float64(a) if isinstance(a, float) else a for a in args))
+            self._fused[func] = bound
+        return self._fused[func]
 
 
 def build_backend_context(use_gpu):

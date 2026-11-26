@@ -273,51 +273,44 @@ class polyg_cham_geom_object(object):
                             lcurr = '%.10e,%.10e,%.10e,%.10e' % (x_in_error[i_err], y_in_error[i_err], x_out_error[i_err], y_out_error[i_err])
                             fbckt.write('2,' + lcurr + '\n')
 
-            flag_impact = self.is_outside(x_int, y_int)
-            n_outside = int(xp.count_nonzero(flag_impact))
-            if n_outside > 0:
-                #~ import pylab as pl
-                #~ pl.close('all')
-                #~ pl.plot(self.Vx, self.Vy)
-                #~ pl.plot(x_in, y_in,'.b')
-                #~ pl.plot(x_out, y_out,'.k')
-                #~ pl.plot(x_int, y_int,'.g')
-                #~ pl.plot(x_int[flag_impact], y_int[flag_impact],'.r')
-                #~ pl.show()
-                if self.flag_verbose_stdout:
-                    print('Reporting backtrack error of kind 3: outside after correction')
-                    print('x_in, y_in, x_out, y_out')
-                x_in_error = x_in[flag_impact]
-                y_in_error = y_in[flag_impact]
-                x_out_error = x_out[flag_impact]
-                y_out_error = y_out[flag_impact]
-                N_errors = len(x_in_error)
+                # Check that the corrections did not leave particles outside
+                flag_impact = self.is_outside(x_int, y_int)
+                n_outside = int(xp.count_nonzero(flag_impact))
+                if n_outside > 0:
+                    if self.flag_verbose_stdout:
+                        print('Reporting backtrack error of kind 3: outside after correction')
+                        print('x_in, y_in, x_out, y_out')
+                    x_in_error = x_in[flag_impact]
+                    y_in_error = y_in[flag_impact]
+                    x_out_error = x_out[flag_impact]
+                    y_out_error = y_out[flag_impact]
+                    N_errors = len(x_in_error)
 
-                if self.flag_verbose_stdout:
-                    if use_gpu:
-                        x_in_error = cp.asnumpy(x_in_error)
-                        y_in_error = cp.asnumpy(y_in_error)
-                        x_out_error = cp.asnumpy(x_out_error)
-                        y_out_error = cp.asnumpy(y_out_error)
-                    print('Reporting backtrack error of kind 3: outside after correction')
-                    print('x_in, y_in, x_out, y_out')
-                    for i_err in range(N_errors):
-                        lcurr = '%.10e,%.10e,%.10e,%.10e' % (x_in_error[i_err], y_in_error[i_err], x_out_error[i_err], y_out_error[i_err])
-                        print(lcurr)
-                    print('End reporting backtrack error of kind 3')
-
-                if self.flag_verbose_file:
-                    if use_gpu:
-                        x_in_error = cp.asnumpy(x_in_error)
-                        y_in_error = cp.asnumpy(y_in_error)
-                        x_out_error = cp.asnumpy(x_out_error)
-                        y_out_error = cp.asnumpy(y_out_error)
-                    with open('bcktr_errors.txt', 'a') as fbckt:
+                    if self.flag_verbose_stdout:
+                        if use_gpu:
+                            x_in_error = cp.asnumpy(x_in_error)
+                            y_in_error = cp.asnumpy(y_in_error)
+                            x_out_error = cp.asnumpy(x_out_error)
+                            y_out_error = cp.asnumpy(y_out_error)
+                        print('Reporting backtrack error of kind 3: outside after correction')
+                        print('x_in, y_in, x_out, y_out')
                         for i_err in range(N_errors):
                             lcurr = '%.10e,%.10e,%.10e,%.10e' % (x_in_error[i_err], y_in_error[i_err], x_out_error[i_err], y_out_error[i_err])
-                            fbckt.write('3,' + lcurr + '\n')
+                            print(lcurr)
+                        print('End reporting backtrack error of kind 3')
 
-                raise PyECLOUD_ChamberException('Outside after backtracking!!!!')
+                    if self.flag_verbose_file:
+                        if use_gpu:
+                            x_in_error = cp.asnumpy(x_in_error)
+                            y_in_error = cp.asnumpy(y_in_error)
+                            x_out_error = cp.asnumpy(x_out_error)
+                            y_out_error = cp.asnumpy(y_out_error)
+                        with open('bcktr_errors.txt', 'a') as fbckt:
+                            for i_err in range(N_errors):
+                                lcurr = '%.10e,%.10e,%.10e,%.10e' % (x_in_error[i_err], y_in_error[i_err], x_out_error[i_err], y_out_error[i_err])
+                                fbckt.write('3,' + lcurr + '\n')
+
+                    raise PyECLOUD_ChamberException('Outside after backtracking!!!!')
 
         return x_int, y_int, z_int, Nx_int, Ny_int, i_found
 

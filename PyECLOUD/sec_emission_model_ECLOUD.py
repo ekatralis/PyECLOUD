@@ -8,33 +8,42 @@ from . import electron_emission as ee
 from .backend_context import build_backend_context
 
 
-def yield_fun2(E, costheta, Emax, del_max, R0, E0, s, backend_context=None,
-               flag_costheta_delta_scale=True, flag_costheta_Emax_shift=True):
-    if backend_context is None:
-        backend_context = build_backend_context(False)
-    array_backend = backend_context.array_backend
-
-    if flag_costheta_delta_scale:
-        del_max_tilde = del_max * array_backend.exp(0.5 * (1. - costheta))
-    else:
-        del_max_tilde = del_max
-
-    if flag_costheta_Emax_shift:
-        E_max_tilde = Emax * (1. + 0.7 * (1. - costheta))
-    else:
-        E_max_tilde = Emax
+def _yield_kernel(xp, E, costheta, Emax, del_max, R0, E0, s, costheta_delta_scale, costheta_Emax_shift):
+    # The costheta flags enter as 0/1 factors to keep the function purely elementwise
+    del_max_tilde = del_max * xp.exp(0.5 * (1. - costheta) * costheta_delta_scale)
+    E_max_tilde = Emax * (1. + 0.7 * (1. - costheta) * costheta_Emax_shift)
 
     x = E / E_max_tilde
 
     true_sec = del_max_tilde * (s * x) / (s - 1. + x**s)
-    reflected = R0 * ((array_backend.sqrt(E) - array_backend.sqrt(E + E0)) / (array_backend.sqrt(E) + array_backend.sqrt(E + E0)))**2.
+    reflected = R0 * ((xp.sqrt(E) - xp.sqrt(E + E0)) / (xp.sqrt(E) + xp.sqrt(E + E0)))**2.
 
     delta = true_sec + reflected
-    ref_frac = array_backend.zeros_like(delta)
     mask_non_zero = (delta > 0)
-    ref_frac[mask_non_zero] = reflected[mask_non_zero] / delta[mask_non_zero]
+    ref_frac = xp.where(mask_non_zero, reflected / xp.where(mask_non_zero, delta, 1.), 0.)
 
     return delta, ref_frac
+
+
+def yield_fun2(E, costheta, Emax, del_max, R0, E0, s, backend_context=None,
+               flag_costheta_delta_scale=True, flag_costheta_Emax_shift=True):
+    if backend_context is None:
+        backend_context = build_backend_context(False)
+    return backend_context.fuse(_yield_kernel)(
+        E, costheta, Emax, del_max, R0, E0, s,
+        float(flag_costheta_delta_scale), float(flag_costheta_Emax_shift))
+
+
+def _emission_kernel(xp, flag_elast, vx_impact, vy_impact, vz_impact, Norm_x, Norm_y, v_impact_n,
+                     vx_truesec, vy_truesec, vz_truesec, nel_emit, nel_mp_th):
+    # Each impact is either an elastic reflection or a true secondary emission
+    vx_elast, vy_elast = ee.specular_velocity(vx_impact, vy_impact, Norm_x, Norm_y, v_impact_n)
+    # True secondaries above the threshold charge are split into n_add + 1 MPs
+    n_add = xp.where(flag_elast, 0., xp.maximum(xp.ceil(nel_emit / nel_mp_th) - 1, 0.))
+    return (xp.where(flag_elast, vx_elast, vx_truesec),
+            xp.where(flag_elast, vy_elast, vy_truesec),
+            xp.where(flag_elast, vz_impact, vz_truesec),
+            n_add, nel_emit / (n_add + 1.))
 
 
 class SEY_model_ECLOUD(object):
@@ -96,93 +105,45 @@ class SEY_model_ECLOUD(object):
     def impacts_on_surface(self, mass, nel_impact, x_impact, y_impact, z_impact,
                            vx_impact, vy_impact, vz_impact, Norm_x, Norm_y, i_found,
                            v_impact_n, E_impact_eV, costheta_impact, nel_mp_th, flag_seg):
-        array_backend = self.array_backend
+        xp = self.array_backend
+        N_impact = len(nel_impact)
 
         nel_emit_tot_events, flag_elast, flag_truesec = self.SEY_process(nel_impact, E_impact_eV, costheta_impact, i_found)
 
-        nel_replace = nel_emit_tot_events.copy()
-        x_replace = x_impact.copy()
-        y_replace = y_impact.copy()
-        z_replace = z_impact.copy()
-        vx_replace = vx_impact.copy()
-        vy_replace = vy_impact.copy()
-        vz_replace = vz_impact.copy()
-        if i_found is not None:
-            i_seg_replace = i_found.copy()
-        else:
-            i_seg_replace = i_found
+        # The emitted velocities are computed for all impacts and selected per event,
+        # avoiding boolean indexing (a synchronization point on GPU)
+        En_truesec_eV = ee.sec_energy_hilleret_model2(
+            self.switch_no_increase_energy, N_impact, self.sigmafit, self.mufit,
+            self.E_th, E_impact_eV, self.thresh_low_energy,
+            backend_context=self.backend_context)
+        vx_truesec, vy_truesec, vz_truesec = self.angle_dist_func(N_impact, En_truesec_eV, Norm_x, Norm_y, mass)
 
-        # Handle elastics
-        vx_replace[flag_elast], vy_replace[flag_elast] = ee.specular_velocity(
-            vx_impact[flag_elast], vy_impact[flag_elast],
-            Norm_x[flag_elast], Norm_y[flag_elast], v_impact_n[flag_elast]
-        )
+        vx_replace, vy_replace, vz_replace, n_add, nel_replace = self.backend_context.fuse(_emission_kernel)(
+            flag_elast, vx_impact, vy_impact, vz_impact, Norm_x, Norm_y, v_impact_n,
+            vx_truesec, vy_truesec, vz_truesec, nel_emit_tot_events, nel_mp_th)
 
-        # true secondary
-        N_true_sec = self.backend_context.count_nonzero(flag_truesec)
-        n_add_total = 0
-        if N_true_sec > 0:
-
-            n_add = array_backend.zeros_like(flag_truesec, dtype=int)
-            n_add[flag_truesec] = array_backend.ceil(nel_replace[flag_truesec] / nel_mp_th) - 1
-            n_add[n_add < 0] = 0.  # in case of underflow
-            nel_replace[flag_truesec] = nel_replace[flag_truesec] / (n_add[flag_truesec] + 1.)
-
-            n_add_total = int(self.backend_context.scalar_to_float(array_backend.sum(n_add)))
-
-            # MPs to be replaced
-            En_truesec_eV = ee.sec_energy_hilleret_model2(
-                self.switch_no_increase_energy, N_true_sec, self.sigmafit, self.mufit,
-                self.E_th, E_impact_eV[flag_truesec], self.thresh_low_energy,
+        i_add = self.backend_context.repeat(xp.arange(N_impact), n_add.astype(int))
+        n_add_total = len(i_add)
+        if n_add_total > 0:
+            nel_new_MPs = nel_replace[i_add]
+            x_new_MPs = x_impact[i_add]
+            y_new_MPs = y_impact[i_add]
+            z_new_MPs = z_impact[i_add]
+            En_truesec_eV_add = ee.sec_energy_hilleret_model2(
+                self.switch_no_increase_energy, n_add_total, self.sigmafit, self.mufit,
+                self.E_th, E_impact_eV[i_add], self.thresh_low_energy,
                 backend_context=self.backend_context)
+            vx_new_MPs, vy_new_MPs, vz_new_MPs = self.angle_dist_func(
+                n_add_total, En_truesec_eV_add, Norm_x[i_add], Norm_y[i_add], mass)
+            i_seg_new_MPs = i_found[i_add] if flag_seg else None
+        else:
+            nel_new_MPs = x_new_MPs = y_new_MPs = z_new_MPs = xp.array([], dtype=float)
+            vx_new_MPs = vy_new_MPs = vz_new_MPs = xp.array([], dtype=float)
+            i_seg_new_MPs = xp.array([], dtype=int)
 
-            vx_replace[flag_truesec], vy_replace[flag_truesec], vz_replace[flag_truesec] = self.angle_dist_func(
-                N_true_sec, En_truesec_eV, Norm_x[flag_truesec], Norm_y[flag_truesec], mass)
-
-            # Add new MPs
-            if n_add_total != 0:
-                # Clone MPs
-                x_new_MPs = self.backend_context.repeat(x_impact, n_add)
-                y_new_MPs = self.backend_context.repeat(y_impact, n_add)
-                z_new_MPs = self.backend_context.repeat(z_impact, n_add)
-                norm_x_add = self.backend_context.repeat(Norm_x, n_add)
-                norm_y_add = self.backend_context.repeat(Norm_y, n_add)
-                nel_new_MPs = self.backend_context.repeat(nel_replace, n_add)
-                E_impact_eV_add = self.backend_context.repeat(E_impact_eV, n_add)
-
-                # Generate new MP properties, angles and energies
-                En_truesec_eV_add = ee.sec_energy_hilleret_model2(
-                    self.switch_no_increase_energy, n_add_total, self.sigmafit, self.mufit,
-                    self.E_th, E_impact_eV_add, self.thresh_low_energy,
-                    backend_context=self.backend_context)
-
-                vx_new_MPs, vy_new_MPs, vz_new_MPs = self.angle_dist_func(
-                    n_add_total, En_truesec_eV_add, norm_x_add, norm_y_add, mass)
-
-                if flag_seg:
-                    i_seg_new_MPs = self.backend_context.repeat(i_found, n_add)
-                else:
-                    i_seg_new_MPs = None
-
-        if n_add_total == 0:
-            nel_new_MPs = array_backend.array([], dtype=float)
-            x_new_MPs = array_backend.array([], dtype=float)
-            y_new_MPs = array_backend.array([], dtype=float)
-            z_new_MPs = array_backend.array([], dtype=float)
-            vx_new_MPs = array_backend.array([], dtype=float)
-            vy_new_MPs = array_backend.array([], dtype=float)
-            vz_new_MPs = array_backend.array([], dtype=float)
-            i_seg_new_MPs = array_backend.array([], dtype=int)
-
-        events = flag_truesec
         event_type = flag_truesec
-        if n_add_total != 0:
-            events_add = self.backend_context.repeat(event_type, n_add)
-            events = array_backend.concatenate([event_type, events_add])
-        extended_event_type = events
-
-        event_info = {'extended_event_type': extended_event_type}
+        event_info = {'extended_event_type': xp.concatenate([event_type, event_type[i_add]])}
 
         return nel_emit_tot_events, event_type, event_info,\
-            nel_replace, x_replace, y_replace, z_replace, vx_replace, vy_replace, vz_replace, i_seg_replace,\
+            nel_replace, x_impact, y_impact, z_impact, vx_replace, vy_replace, vz_replace, i_found,\
             nel_new_MPs, x_new_MPs, y_new_MPs, z_new_MPs, vx_new_MPs, vy_new_MPs, vz_new_MPs, i_seg_new_MPs

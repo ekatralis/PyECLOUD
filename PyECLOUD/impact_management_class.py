@@ -12,6 +12,21 @@ from scipy.constants import e as qe
 from line_profiler import profile
 from .backend_context import build_backend_context
 
+
+def _impact_kinematics_kernel(xp, vx_impact, vy_impact, vz_impact, Norm_x, Norm_y, mass):
+    v_impact_mod = xp.sqrt(vx_impact * vx_impact + vy_impact * vy_impact + vz_impact * vz_impact)
+    E_impact_eV = 0.5 * mass / qe * v_impact_mod * v_impact_mod
+    v_impact_n = vx_impact * Norm_x + vy_impact * Norm_y
+    # Use abs to rule out negative values, which can happen in very seldom fringe cases.
+    # Mathematically correct would be -(v_impact_n)/v_impact_mod
+    costheta_impact = xp.abs(v_impact_n / v_impact_mod)
+    return E_impact_eV, v_impact_n, costheta_impact
+
+
+def _kinetic_energy_eV_kernel(xp, vx, vy, vz, mass):
+    v_mod = xp.sqrt(vx**2 + vy**2 + vz**2)
+    return 0.5 * mass / qe * v_mod * v_mod
+
 class impact_management(object):
     def __init__(
             self, chamb, sey_mod,
@@ -148,9 +163,6 @@ class impact_management(object):
     def _count_nonzero(self, mask):
         return int(self.array_backend.count_nonzero(mask))
 
-    def _sum_to_float(self, values):
-        return float(self.array_backend.sum(values))
-
     def _to_numpy(self, values):
         return self.backend_context.to_numpy(values)
         
@@ -242,13 +254,8 @@ class impact_management(object):
                     MP_e.t_last_impact[idx] = tt_curr
 
                 # compute impact velocities, energy and angle
-                v_impact_mod = xp.sqrt(
-                    vx_impact * vx_impact + vy_impact * vy_impact + vz_impact * vz_impact)
-                E_impact_eV = 0.5 * MP_e.mass / qe * v_impact_mod * v_impact_mod
-                v_impact_n = vx_impact * Norm_x + vy_impact * Norm_y
-                # Use np.abs to rule out negative values, which can happen in very seldom fringe cases.
-                # Mathematically correct would be -(v_impact_n)/v_impact_mod
-                costheta_impact = xp.abs(v_impact_n / v_impact_mod)
+                E_impact_eV, v_impact_n, costheta_impact = self.backend_context.fuse(_impact_kinematics_kernel)(
+                    vx_impact, vy_impact, vz_impact, Norm_x, Norm_y, MP_e.mass)
 
                 # electron histogram
                 self._compute_hist(
@@ -273,19 +280,14 @@ class impact_management(object):
                         for iseg in range(self.chamb.N_vert):
                             mask_this_seg = i_found == iseg
                             if self._count_nonzero(mask_this_seg) > 0:
-                                En_imp_hist_this_seg = E_impact_eV[mask_this_seg].copy()
-                                En_imp_hist_this_seg[En_imp_hist_this_seg >
-                                                     En_hist_max] = En_hist_max
-                                self._compute_hist(En_imp_hist_this_seg, nel_impact[mask_this_seg], 0., DEn_hist,
+                                self._compute_hist(xp.minimum(E_impact_eV[mask_this_seg], En_hist_max), nel_impact[mask_this_seg], 0., DEn_hist,
                                                    self.seg_En_hist_lines[iseg])
 
-                En_imp_hist = E_impact_eV.copy()
-                En_imp_hist[En_imp_hist > En_hist_max] = En_hist_max
-                self._compute_hist(En_imp_hist, nel_impact,
+                self._compute_hist(xp.minimum(E_impact_eV, En_hist_max), nel_impact,
                                    0., DEn_hist, self.En_hist_line)
 
-                self.Nel_impact_last_step = self._sum_to_float(nel_impact)
-                self.En_imp_last_step_eV = self._sum_to_float(E_impact_eV * nel_impact)
+                self.Nel_impact_last_step = xp.sum(nel_impact)
+                self.En_imp_last_step_eV = xp.sum(E_impact_eV * nel_impact)
 
                 # Call secondary emission model
                 (nel_emit_tot_events, event_type, event_info,
@@ -299,7 +301,7 @@ class impact_management(object):
                     v_impact_n, E_impact_eV, costheta_impact, nel_mp_th, flag_seg
                 )
 
-                self.Nel_emit_last_step = self._sum_to_float(nel_emit_tot_events)
+                self.Nel_emit_last_step = xp.sum(nel_emit_tot_events)
 
                 # Replace old MPs
                 x_mp[idx] = x_replace
@@ -311,11 +313,10 @@ class impact_management(object):
                 nel_mp[idx] = nel_replace
 
                 # subtract replaced macroparticles
-                v_replace_mod = xp.sqrt(
-                    vx_replace**2 + vy_replace**2 + vz_replace**2)
-                E_replace_eV = 0.5 * MP_e.mass / qe * v_replace_mod * v_replace_mod
+                E_replace_eV = self.backend_context.fuse(_kinetic_energy_eV_kernel)(
+                    vx_replace, vy_replace, vz_replace, MP_e.mass)
 
-                self.En_emit_last_step_eV = self._sum_to_float(E_replace_eV * nel_replace)
+                self.En_emit_last_step_eV = xp.sum(E_replace_eV * nel_replace)
 
                 self._compute_hist(x_replace, -nel_replace * E_replace_eV,
                                    bias_x_hist, Dx_hist, self.energ_eV_impact_hist)
@@ -326,15 +327,14 @@ class impact_management(object):
                         i_seg_replace, nel_replace, self.nel_hist_emit_seg)
 
                 # New macroparticles
-                N_new_MPs = int(nel_new_MPs.size) if use_gpu else len(nel_new_MPs)
+                N_new_MPs = len(nel_new_MPs)
                 if N_new_MPs > 0:
                     MP_e.add_new_MPs(N_new_MPs, nel_new_MPs, x_new_MPs, y_new_MPs, z_new_MPs,
                                      vx_new_MPs, vy_new_MPs, vz_new_MPs, tt_curr)
 
                     # subtract new macroparticles
-                    v_new_MPs_mod = xp.sqrt(
-                        vx_new_MPs**2 + vy_new_MPs**2 + vz_new_MPs**2)
-                    E_new_MPs_eV = 0.5 * MP_e.mass / qe * v_new_MPs_mod * v_new_MPs_mod
+                    E_new_MPs_eV = self.backend_context.fuse(_kinetic_energy_eV_kernel)(
+                        vx_new_MPs, vy_new_MPs, vz_new_MPs, MP_e.mass)
 
                     self._compute_hist(x_new_MPs, -nel_new_MPs * E_new_MPs_eV,
                                        bias_x_hist, Dx_hist, self.energ_eV_impact_hist)
@@ -345,8 +345,7 @@ class impact_management(object):
                         self._update_seg_impact(
                             i_seg_new_MPs, nel_new_MPs, self.nel_hist_emit_seg)
 
-                    self.En_emit_last_step_eV += self._sum_to_float(
-                        E_new_MPs_eV * nel_new_MPs)
+                    self.En_emit_last_step_eV += xp.sum(E_new_MPs_eV * nel_new_MPs)
 
         return MP_e
 
