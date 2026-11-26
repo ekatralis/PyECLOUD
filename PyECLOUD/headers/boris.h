@@ -22,7 +22,7 @@ GPUKERN void boris_step_multipole(
 {
     const double qm = charge / mass;
 
-    VECTORIZE_OVER(p, N_mp)
+    VECTORIZE_OVER(p, N_mp);
         const double Ex_np = Ex_n[p];
         const double Ey_np = Ey_n[p];
 
@@ -97,7 +97,7 @@ GPUKERN void boris_step_multipole(
         vxn1[p] = vxn1p;
         vyn1[p] = vyn1p;
         vzn1[p] = vzn1p;
-    END_VECTORIZE
+    END_VECTORIZE;
 }
 
 #endif // PYECLOUD_BORIS_H

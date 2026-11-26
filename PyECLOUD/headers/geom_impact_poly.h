@@ -24,7 +24,7 @@ GPUKERN void is_outside_convex(
     GPUGLMEM const double* Vx, GPUGLMEM const double* Vy, const double cx, const double cy,
     const int64_t N_edg, GPUGLMEM int8_t* flag_outside)
 {
-    VECTORIZE_OVER(i_mp, N_mp)
+    VECTORIZE_OVER(i_mp, N_mp);
         const double x = x_mp[i_mp];
         const double y = y_mp[i_mp];
         int8_t inside = is_inside_inscribed_ellipse(x, y, cx, cy);
@@ -37,7 +37,7 @@ GPUKERN void is_outside_convex(
             }
         }
         flag_outside[i_mp] = !inside;
-    END_VECTORIZE
+    END_VECTORIZE;
 }
 
 
@@ -46,7 +46,7 @@ GPUKERN void is_outside_nonconvex(
     GPUGLMEM const double* Vx, GPUGLMEM const double* Vy, const double cx, const double cy,
     const int64_t N_edg, GPUGLMEM int8_t* flag_outside)
 {
-    VECTORIZE_OVER(i_mp, N_mp)
+    VECTORIZE_OVER(i_mp, N_mp);
         const double x = x_mp[i_mp];
         const double y = y_mp[i_mp];
         int8_t inside = is_inside_inscribed_ellipse(x, y, cx, cy);
@@ -62,7 +62,7 @@ GPUKERN void is_outside_nonconvex(
             }
         }
         flag_outside[i_mp] = !inside;
-    END_VECTORIZE
+    END_VECTORIZE;
 }
 
 
@@ -80,7 +80,7 @@ GPUKERN void impact_point_and_normal(
     GPUGLMEM double* x_int, GPUGLMEM double* y_int,
     GPUGLMEM double* Nx_int, GPUGLMEM double* Ny_int, GPUGLMEM int64_t* i_found)
 {
-    VECTORIZE_OVER(i_imp, N_impacts)
+    VECTORIZE_OVER(i_imp, N_impacts);
         const double x_in_curr = x_in[i_imp];
         const double y_in_curr = y_in[i_imp];
         const double x_out_curr = x_out[i_imp];
@@ -120,7 +120,7 @@ GPUKERN void impact_point_and_normal(
             Ny_int[i_imp] = 0.;
             i_found[i_imp] = 0;
         }
-    END_VECTORIZE
+    END_VECTORIZE;
 }
 
 #endif // PYECLOUD_GEOM_IMPACT_POLY_H

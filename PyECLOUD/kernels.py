@@ -10,46 +10,112 @@ context of the simulation (CPU or GPU) on first use. The functions below have
 the interfaces of the Fortran/Cython routines they replace, plus the context.
 """
 
-from pathlib import Path
-
 import xobjects as xo
 
-_sources = [Path(__file__).parent / 'headers' / name for name in ('boris.h', 'histograms.h', 'geom_impact_poly.h')]
+_sources = [
+    '#include "PyECLOUD/headers/boris.h"',
+    '#include "PyECLOUD/headers/histograms.h"',
+    '#include "PyECLOUD/headers/geom_impact_poly.h"',
+]
 
 
-def _scalars(ctype, *names):
-    return [xo.Arg(ctype, name=name) for name in names]
-
-
-def _arrays(ctype, *names, const=True):
-    return [xo.Arg(ctype, pointer=True, const=const, name=name) for name in names]
-
-
-_I, _D = xo.Int64, xo.Float64
-_is_outside_args = (_scalars(_I, 'N_mp') + _arrays(_D, 'x_mp', 'y_mp', 'Vx', 'Vy') + _scalars(_D, 'cx', 'cy')
-                    + _scalars(_I, 'N_edg') + _arrays(xo.Int8, 'flag_outside', const=False))
 _kernels = {
-    'boris_step_multipole': xo.Kernel(
-        args=_scalars(_I, 'N_mp', 'N_sub_steps') + _scalars(_D, 'Dtt') + _arrays(_D, 'B_field', 'B_skew')
-        + _scalars(_I, 'N_multipoles') + _arrays(_D, 'xn1', 'yn1', 'zn1', 'vxn1', 'vyn1', 'vzn1', const=False)
-        + _arrays(_D, 'Ex_n', 'Ey_n', 'Bx_n_custom', 'By_n_custom', 'Bz_n_custom')
-        + _scalars(_I, 'custom_B') + _scalars(_D, 'charge', 'mass'),
-        n_threads='N_mp'),
-    'compute_hist': xo.Kernel(
-        args=_scalars(_I, 'N_mp') + _arrays(_D, 'x_mp', 'wei_mp') + _scalars(_D, 'bias_x', 'Dx')
-        + _scalars(_I, 'Nxg') + _arrays(_D, 'hist', const=False),
-        n_threads='N_mp'),
-    'update_seg_impact': xo.Kernel(
-        args=_scalars(_I, 'N_mp') + _arrays(_I, 'i_seg_mp') + _arrays(_D, 'wei_mp') + _scalars(_I, 'N_seg')
-        + _arrays(_D, 'hist', const=False),
-        n_threads='N_mp'),
-    'is_outside_convex': xo.Kernel(args=_is_outside_args, n_threads='N_mp'),
-    'is_outside_nonconvex': xo.Kernel(args=_is_outside_args, n_threads='N_mp'),
-    'impact_point_and_normal': xo.Kernel(
-        args=_scalars(_I, 'N_impacts') + _arrays(_D, 'x_in', 'y_in', 'x_out', 'y_out', 'Vx', 'Vy', 'Nx', 'Ny')
-        + _scalars(_I, 'N_edg') + _scalars(_D, 'resc_fac')
-        + _arrays(_D, 'x_int', 'y_int', 'Nx_int', 'Ny_int', const=False) + _arrays(_I, 'i_found', const=False),
-        n_threads='N_impacts'),
+    "boris_step_multipole": xo.Kernel(
+        args=[
+            xo.Arg(xo.Int64, name="N_mp"),
+            xo.Arg(xo.Int64, name="N_sub_steps"),
+            xo.Arg(xo.Float64, name="Dtt"),
+            xo.Arg(xo.Float64, pointer=True, const=True, name="B_field"),
+            xo.Arg(xo.Float64, pointer=True, const=True, name="B_skew"),
+            xo.Arg(xo.Int64, name="N_multipoles"),
+            xo.Arg(xo.Float64, pointer=True, name="xn1"),
+            xo.Arg(xo.Float64, pointer=True, name="yn1"),
+            xo.Arg(xo.Float64, pointer=True, name="zn1"),
+            xo.Arg(xo.Float64, pointer=True, name="vxn1"),
+            xo.Arg(xo.Float64, pointer=True, name="vyn1"),
+            xo.Arg(xo.Float64, pointer=True, name="vzn1"),
+            xo.Arg(xo.Float64, pointer=True, const=True, name="Ex_n"),
+            xo.Arg(xo.Float64, pointer=True, const=True, name="Ey_n"),
+            xo.Arg(xo.Float64, pointer=True, const=True, name="Bx_n_custom"),
+            xo.Arg(xo.Float64, pointer=True, const=True, name="By_n_custom"),
+            xo.Arg(xo.Float64, pointer=True, const=True, name="Bz_n_custom"),
+            xo.Arg(xo.Int64, name="custom_B"),
+            xo.Arg(xo.Float64, name="charge"),
+            xo.Arg(xo.Float64, name="mass"),
+        ],
+        n_threads="N_mp",
+    ),
+    "compute_hist": xo.Kernel(
+        args=[
+            xo.Arg(xo.Int64, name="N_mp"),
+            xo.Arg(xo.Float64, pointer=True, const=True, name="x_mp"),
+            xo.Arg(xo.Float64, pointer=True, const=True, name="wei_mp"),
+            xo.Arg(xo.Float64, name="bias_x"),
+            xo.Arg(xo.Float64, name="Dx"),
+            xo.Arg(xo.Int64, name="Nxg"),
+            xo.Arg(xo.Float64, pointer=True, name="hist"),
+        ],
+        n_threads="N_mp",
+    ),
+    "update_seg_impact": xo.Kernel(
+        args=[
+            xo.Arg(xo.Int64, name="N_mp"),
+            xo.Arg(xo.Int64, pointer=True, const=True, name="i_seg_mp"),
+            xo.Arg(xo.Float64, pointer=True, const=True, name="wei_mp"),
+            xo.Arg(xo.Int64, name="N_seg"),
+            xo.Arg(xo.Float64, pointer=True, name="hist"),
+        ],
+        n_threads="N_mp",
+    ),
+    "is_outside_convex": xo.Kernel(
+        args=[
+            xo.Arg(xo.Int64, name="N_mp"),
+            xo.Arg(xo.Float64, pointer=True, const=True, name="x_mp"),
+            xo.Arg(xo.Float64, pointer=True, const=True, name="y_mp"),
+            xo.Arg(xo.Float64, pointer=True, const=True, name="Vx"),
+            xo.Arg(xo.Float64, pointer=True, const=True, name="Vy"),
+            xo.Arg(xo.Float64, name="cx"),
+            xo.Arg(xo.Float64, name="cy"),
+            xo.Arg(xo.Int64, name="N_edg"),
+            xo.Arg(xo.Int8, pointer=True, name="flag_outside"),
+        ],
+        n_threads="N_mp",
+    ),
+    "is_outside_nonconvex": xo.Kernel(
+        args=[
+            xo.Arg(xo.Int64, name="N_mp"),
+            xo.Arg(xo.Float64, pointer=True, const=True, name="x_mp"),
+            xo.Arg(xo.Float64, pointer=True, const=True, name="y_mp"),
+            xo.Arg(xo.Float64, pointer=True, const=True, name="Vx"),
+            xo.Arg(xo.Float64, pointer=True, const=True, name="Vy"),
+            xo.Arg(xo.Float64, name="cx"),
+            xo.Arg(xo.Float64, name="cy"),
+            xo.Arg(xo.Int64, name="N_edg"),
+            xo.Arg(xo.Int8, pointer=True, name="flag_outside"),
+        ],
+        n_threads="N_mp",
+    ),
+    "impact_point_and_normal": xo.Kernel(
+        args=[
+            xo.Arg(xo.Int64, name="N_impacts"),
+            xo.Arg(xo.Float64, pointer=True, const=True, name="x_in"),
+            xo.Arg(xo.Float64, pointer=True, const=True, name="y_in"),
+            xo.Arg(xo.Float64, pointer=True, const=True, name="x_out"),
+            xo.Arg(xo.Float64, pointer=True, const=True, name="y_out"),
+            xo.Arg(xo.Float64, pointer=True, const=True, name="Vx"),
+            xo.Arg(xo.Float64, pointer=True, const=True, name="Vy"),
+            xo.Arg(xo.Float64, pointer=True, const=True, name="Nx"),
+            xo.Arg(xo.Float64, pointer=True, const=True, name="Ny"),
+            xo.Arg(xo.Int64, name="N_edg"),
+            xo.Arg(xo.Float64, name="resc_fac"),
+            xo.Arg(xo.Float64, pointer=True, name="x_int"),
+            xo.Arg(xo.Float64, pointer=True, name="y_int"),
+            xo.Arg(xo.Float64, pointer=True, name="Nx_int"),
+            xo.Arg(xo.Float64, pointer=True, name="Ny_int"),
+            xo.Arg(xo.Int64, pointer=True, name="i_found"),
+        ],
+        n_threads="N_impacts",
+    ),
 }
 
 

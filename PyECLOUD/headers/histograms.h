@@ -17,7 +17,7 @@ GPUKERN void compute_hist(
     const int64_t N_mp, GPUGLMEM const double* x_mp, GPUGLMEM const double* wei_mp,
     const double bias_x, const double Dx, const int64_t Nxg, GPUGLMEM double* hist)
 {
-    VECTORIZE_OVER(p, N_mp)
+    VECTORIZE_OVER(p, N_mp);
         const double fi = 1. + (x_mp[p] - bias_x) / Dx;
         const int64_t i = (int64_t)fi;
         const double hx = fi - (double)i;
@@ -29,7 +29,7 @@ GPUKERN void compute_hist(
             atomicAdd(&hist[i - 1], wei * (1. - hx));
             atomicAdd(&hist[i], wei * hx);
         }
-    END_VECTORIZE
+    END_VECTORIZE;
 }
 
 
@@ -38,12 +38,12 @@ GPUKERN void update_seg_impact(
     const int64_t N_mp, GPUGLMEM const int64_t* i_seg_mp, GPUGLMEM const double* wei_mp,
     const int64_t N_seg, GPUGLMEM double* hist)
 {
-    VECTORIZE_OVER(p, N_mp)
+    VECTORIZE_OVER(p, N_mp);
         const int64_t i = i_seg_mp[p];
         if (i >= 0 && i < N_seg) {
             atomicAdd(&hist[i], wei_mp[p]);
         }
-    END_VECTORIZE
+    END_VECTORIZE;
 }
 
 #endif // PYECLOUD_HISTOGRAMS_H
