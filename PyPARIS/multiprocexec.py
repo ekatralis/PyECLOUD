@@ -10,6 +10,59 @@ import importlib
 from . import parse_sim_class_string as psc
 import traceback
 import time
+import atexit
+import shutil
+import signal
+import subprocess
+import tempfile
+
+
+def start_mps_daemon():
+    """Start a private CUDA MPS daemon so that the processes sharing a GPU run
+    their kernels concurrently. Returns a function stopping the daemon.
+
+    Falls back to running without MPS, with a warning, if the daemon cannot be
+    started or used. A daemon managed outside PyPARIS (CUDA_MPS_PIPE_DIRECTORY
+    already set) is used as it is.
+    """
+    def warn(message):
+        print('WARNING: %s Running without CUDA MPS.' % message, file=sys.stderr)
+        return lambda: None
+
+    if 'CUDA_MPS_PIPE_DIRECTORY' in os.environ:
+        print('Using the CUDA MPS daemon at %s' % os.environ['CUDA_MPS_PIPE_DIRECTORY'])
+        return lambda: None
+
+    control = shutil.which('nvidia-cuda-mps-control')
+    if control is None:
+        return warn('nvidia-cuda-mps-control not found.')
+
+    mps_dir = tempfile.mkdtemp(prefix='pyparis_mps_')
+    env = dict(os.environ, CUDA_MPS_PIPE_DIRECTORY=os.path.join(mps_dir, 'pipe'),
+               CUDA_MPS_LOG_DIRECTORY=os.path.join(mps_dir, 'log'))
+    # The daemon serves the GPUs visible to the job. Its clients see exactly these
+    # devices (a CUDA_VISIBLE_DEVICES of a client would be relative to them).
+    client_env = dict(env)
+    client_env.pop('CUDA_VISIBLE_DEVICES', None)
+
+    def stop():
+        subprocess.run([control], input='quit\n', text=True, env=env, capture_output=True)
+        shutil.rmtree(mps_dir, ignore_errors=True)
+
+    try:
+        subprocess.run([control, '-d'], env=env, check=True, capture_output=True, timeout=30)
+        # Check that a GPU client can work through the daemon
+        subprocess.run([sys.executable, '-c', 'import cupy; cupy.zeros(1).sum().item()'],
+                       env=client_env, check=True, capture_output=True, timeout=120)
+    except (OSError, subprocess.SubprocessError) as err:
+        stop()
+        return warn('Could not use the CUDA MPS daemon (%s).' % err)
+
+    os.environ.update(CUDA_MPS_PIPE_DIRECTORY=env['CUDA_MPS_PIPE_DIRECTORY'],
+                      CUDA_MPS_LOG_DIRECTORY=env['CUDA_MPS_LOG_DIRECTORY'])
+    os.environ.pop('CUDA_VISIBLE_DEVICES', None)
+    print('Started CUDA MPS daemon (%s)' % mps_dir)
+    return stop
 
 class mpComm(object):
     def __init__(self, pid, N_proc, queue_list,
@@ -100,9 +153,12 @@ if __name__=='__main__':
     import sys
 
     if len(sys.argv)<4:
-        raise ValueError('\n\nSyntax must be:\n\t multiprocexec.py -n N_proc sim_class=module.class\n\n')
+        raise ValueError('\n\nSyntax must be:\n\t multiprocexec.py -n N_proc sim_class=module.class [--multiturn] [--mps]\n\n')
     if '-n' not in sys.argv[1] or 'sim_class' not in sys.argv[3]:
-        raise ValueError('\n\nSyntax must be:\n\t multiprocexec.py -n N_proc sim_class=module.class\n\n')
+        raise ValueError('\n\nSyntax must be:\n\t multiprocexec.py -n N_proc sim_class=module.class [--multiturn] [--mps]\n\n')
+
+    if '--mps' in sys.argv:
+        atexit.register(start_mps_daemon())
 
     if '--multiturn' in sys.argv:
         multiturn=True
@@ -128,6 +184,15 @@ if __name__=='__main__':
                     mutex, barrier, turnstile, turnstile2, cnt, multiturn)))
     for p in proc_list:
         p.start()
+
+    def terminate_all(signum, frame):
+        # e.g. job removed by the batch system: stop the processes and exit
+        # normally, so that the exit handlers (stopping the MPS daemon) run
+        for p in proc_list:
+            if p.is_alive():
+                p.terminate()
+        sys.exit(128 + signum)
+    signal.signal(signal.SIGTERM, terminate_all)
 
     accepted_exits = [0, 177] # Sucess exit and resubmit exit
     sim_start_time = time.time()
