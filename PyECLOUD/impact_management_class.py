@@ -3,9 +3,9 @@
 # Copyright (c) CERN, 2011.                   #
 # ########################################### #
 
+from functools import partial
 import numpy as np
-from . import hist_for as histf
-from . import seg_impact as segi
+from . import kernels
 from scipy.constants import e as qe
 import xobjects as xo
 
@@ -49,14 +49,8 @@ class impact_management(object):
         self.flag_seg = flag_seg
         self.flag_En_hist_seg = flag_En_hist_seg
         self.context = context
-        if isinstance(context, xo.ContextCupy):
-            from . import cupy_hist, seg_impact_cupy
-            self._compute_hist = lambda x_mp, wei_mp, bias_x, Dx, hist: cupy_hist.compute_hist_rawkernel_notrans(
-                x_mp, wei_mp, float(bias_x), float(Dx), hist.size, hist)
-            self._update_seg_impact = seg_impact_cupy.update_seg_impact
-        else:
-            self._compute_hist = histf.compute_hist
-            self._update_seg_impact = segi.update_seg_impact
+        self._compute_hist = partial(kernels.compute_hist, context=context)
+        self._update_seg_impact = partial(kernels.update_seg_impact, context=context)
 
         xg_hist = np.arange(0, chamb.x_aper + 2. * Dx_hist, Dx_hist, float)
         xgr_hist = xg_hist[1:]
@@ -438,7 +432,7 @@ class impact_management(object):
                     pass
                 else:
                     temp = extract_type[:, i_ct].copy()
-                    histf.compute_hist(E_all_MPs_eV[extended_event_type == etype], np.ones(
+                    kernels.compute_hist(E_all_MPs_eV[extended_event_type == etype], np.ones(
                         len(E_all_MPs_eV[extended_event_type == etype])), 0., Dextract_ene, temp)
                     extract_type[:, i_ct] = temp
                 extract_ene_hist[etype_name] = extract_type

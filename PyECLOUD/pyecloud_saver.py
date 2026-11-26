@@ -10,7 +10,7 @@ import xobjects as xo
 import os
 from ._git import get_git_info
 from ._version import __version__
-from . import hist_for as histf
+from . import kernels
 import time
 from scipy.constants import e as qe
 from . import myloadmat_to_obj as mlm
@@ -327,7 +327,7 @@ class pyecloud_saver:
         if MP_e.N_mp > 0:
             x_mp = self._to_host(MP_e.x_mp[0:MP_e.N_mp])
             nel_mp = self._to_host(MP_e.nel_mp[0:MP_e.N_mp])
-            histf.compute_hist(x_mp, nel_mp, impact_man.bias_x_hist, impact_man.Dx_hist, self.nel_hist_line)
+            kernels.compute_hist(x_mp, nel_mp, impact_man.bias_x_hist, impact_man.Dx_hist, self.nel_hist_line)
 
             # detailed histogram
             if self.flag_hist_det:
@@ -339,7 +339,7 @@ class pyecloud_saver:
                 self.nel_hist_det_line = 0.0 * self.nel_hist_det_line
 
                 if np.sum(mask_det_hist) > 0:
-                    histf.compute_hist(x_mp[mask_det_hist], nel_mp[mask_det_hist],
+                    kernels.compute_hist(x_mp[mask_det_hist], nel_mp[mask_det_hist],
                                        self.bias_x_hist_det, self.Dx_hist_det, self.nel_hist_det_line)
 
         self.nel_hist.append(self.nel_hist_line.copy())
@@ -1146,7 +1146,7 @@ class pyecloud_saver:
             Ekin = 0.5 * MP_e.mass/qe * v_mod_square
             ekin_hist = np.zeros(impact_man.Nbin_En_hist, float)
             if N_mp > 0:
-                histf.compute_hist(self._to_host(Ekin), self._to_host(MP_e.nel_mp[:N_mp]), 0, impact_man.DEn_hist, ekin_hist)
+                kernels.compute_hist(self._to_host(Ekin), self._to_host(MP_e.nel_mp[:N_mp]), 0, impact_man.DEn_hist, ekin_hist)
             self.all_Ekin_hist.append(ekin_hist.copy())
 
             # Energy histogram per segment

@@ -7,7 +7,7 @@ sys.path.append(BIN)
 sim_input_folder = '../../testing/tests_buildup/LHC_ArcDipReal_450GeV_sey1.70_2.5e11ppb_bl_1.00ns_em_tracking'
 from PyECLOUD.buildup_simulation import BuildupSimulation
 from scipy.constants import e as qe
-import PyECLOUD.hist_for as histf
+import PyECLOUD.kernels as histf
 import PyECLOUD.myloadmat_to_obj as mlo
 import scipy.io as sio
 import PyECLOUD.rhocompute as rhocom

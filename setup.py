@@ -11,7 +11,6 @@ import subprocess
 import sys
 import tempfile
 
-import numpy
 
 from setuptools import Extension, setup
 from setuptools.command.build_ext import build_ext
@@ -52,22 +51,10 @@ extensions = [
     for name, source in [
         ('rhocompute', 'compute_rho.f'),
         ('int_field_for', 'interp_field_for.f'),
-        ('hist_for', 'compute_hist.f'),
-        ('seg_impact', 'update_seg_impact.f'),
         ('boris_step', 'boris_step.f'),
         ('vectsum', 'vectsum.f'),
         ('errffor', 'errfff.f'),
     ]
-]
-
-extensions += [
-    Extension('PyECLOUD.boris_cython',
-              ['PyECLOUD/boris_cython.pyx', 'PyECLOUD/boris_c_function.c'],
-              depends=['PyECLOUD/boris_cython.pxd', 'PyECLOUD/boris_c_function.h'],
-              include_dirs=[numpy.get_include(), 'PyECLOUD']),
-    Extension('PyECLOUD.geom_impact_poly_cython',
-              ['PyECLOUD/geom_impact_poly_cython.pyx'],
-              include_dirs=[numpy.get_include()]),
 ]
 
 setup(ext_modules=extensions, cmdclass={'build_ext': F2PyBuildExt})

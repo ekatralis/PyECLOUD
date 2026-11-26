@@ -1,4 +1,4 @@
-"""Checks for the installed Fortran and Cython extensions."""
+"""Checks for the installed Fortran extensions and the xobjects kernels."""
 
 from importlib import import_module
 
@@ -9,8 +9,7 @@ from scipy.special import wofz
 
 
 @pytest.mark.parametrize('name', [
-    'rhocompute', 'int_field_for', 'hist_for', 'seg_impact', 'errffor',
-    'boris_step', 'vectsum', 'boris_cython', 'geom_impact_poly_cython',
+    'rhocompute', 'int_field_for', 'errffor', 'boris_step', 'vectsum', 'kernels',
     'buildup_simulation', 'PyEC4PyHT',
 ])
 def test_imports(name):
@@ -32,16 +31,16 @@ def test_charge_deposition_and_field_interpolation():
 
 
 def test_histograms_and_sum():
-    from PyECLOUD import hist_for, seg_impact, vectsum
+    from PyECLOUD import kernels, vectsum
 
     weights = np.array([2., 4., 3.])
     hist = np.zeros(4)
-    hist_for.compute_hist(np.array([0.25, 1.5, 2.]), weights, 0., 1., hist)
+    kernels.compute_hist(np.array([0.25, 1.5, 2.]), weights, 0., 1., hist)
     assert_allclose(hist, [1.5, 2.5, 5., 0.])
     assert_allclose(vectsum.vectsum(weights), 9.)
     impacts = np.zeros(3)
-    seg_impact.update_seg_impact(np.array([0, 2, 2, -1, 3], dtype=np.int32),
-                                  np.array([1., 2., 3., 10., 10.]), impacts)
+    kernels.update_seg_impact(np.array([0, 2, 2, -1, 3], dtype=np.int64),
+                              np.array([1., 2., 3., 10., 10.]), impacts)
     assert_allclose(impacts, [1., 0., 5.])
 
 
@@ -53,10 +52,10 @@ def test_complex_error_function():
         assert_allclose(real + 1j*imag, wofz(z), rtol=2e-6, atol=1e-10)
 
 
-@pytest.mark.parametrize('backend', ['fortran', 'cython'])
+@pytest.mark.parametrize('backend', ['fortran', 'xobjects'])
 def test_boris_constant_electric_field(backend):
     from PyECLOUD.boris_step import boris_step
-    from PyECLOUD.boris_cython import boris_step_multipole
+    from PyECLOUD.kernels import boris_step_multipole
 
     state = [np.zeros(2) for _ in range(6)]
     field = [np.array([1., 2.]), np.array([-2., 3.]), np.zeros(2)]
@@ -74,7 +73,7 @@ def test_boris_constant_electric_field(backend):
 
 def test_boris_backends_agree_in_magnetic_field():
     from PyECLOUD.boris_step import boris_step
-    from PyECLOUD.boris_cython import boris_step_multipole
+    from PyECLOUD.kernels import boris_step_multipole
 
     state_f = [np.zeros(2) for _ in range(3)] + [np.array([1., 2.]) for _ in range(3)]
     state_c = [arr.copy() for arr in state_f]

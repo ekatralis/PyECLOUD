@@ -6,7 +6,7 @@
 import math
 import numpy as np
 import xobjects as xo
-from . import boris_cython
+from . import kernels
 
 
 class pusher_Boris_multipole():
@@ -39,11 +39,6 @@ class pusher_Boris_multipole():
         self.B0z = B0z
 
         self.context = context
-        if isinstance(context, xo.ContextCupy):
-            from . import boris_cupy as boris_impl
-        else:
-            boris_impl = boris_cython
-        self.boris_step_multipole = boris_impl.boris_step_multipole
         self.B_field = context.nparray_to_context_array(self.B_field)
         self.B_field_skew = context.nparray_to_context_array(self.B_field_skew)
         print("Tracker: Boris multipole")
@@ -98,8 +93,8 @@ class pusher_Boris_multipole():
             if Ez_n != 0.:
                 raise ValueError('Oooops! Not implemented....')
 
-            self.boris_step_multipole(N_sub_steps, Dt_substep, self.B_field, self.B_field_skew,
+            kernels.boris_step_multipole(N_sub_steps, Dt_substep, self.B_field, self.B_field_skew,
                          xn1, yn1, zn1, vxn1, vyn1, vzn1,
-                         Ex_n, Ey_n, Bx_arr, By_arr, Bz_arr, custom_B, MP_e.charge, MP_e.mass)
+                         Ex_n, Ey_n, Bx_arr, By_arr, Bz_arr, custom_B, MP_e.charge, MP_e.mass, context=self.context)
 
         return MP_e

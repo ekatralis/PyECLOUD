@@ -5,7 +5,7 @@
 
 import numpy as np
 from numpy.random import rand
-from . import hist_for as histf
+from . import kernels
 from scipy.constants import e, m_e
 import xobjects as xo
 
@@ -199,7 +199,7 @@ class MP_system:
             self.set_nel_mp_ref(new_nel_mp_ref)
 
             hist_vect = np.zeros(self.Nxg_hist_reg, float)
-            histf.compute_hist(self.x_mp[0:self.N_mp], self.nel_mp[0:self.N_mp], self.bias_x_hist_reg, self.Dx_hist_reg, hist_vect)
+            kernels.compute_hist(self.x_mp[0:self.N_mp], self.nel_mp[0:self.N_mp], self.bias_x_hist_reg, self.Dx_hist_reg, hist_vect)
             nel_tot = np.sum(hist_vect)
 
             #eliminate the negligible part of the x histogram

@@ -10,7 +10,7 @@ import numpy as np
 import numpy.random as random
 import xobjects as xo
 
-from . import geom_impact_poly_cython as gipc
+from . import kernels
 
 class PyECLOUD_ChamberException(ValueError):
     pass
@@ -23,7 +23,7 @@ class polyg_cham_geom_object(object):
     def __init__(self, filename_chm, flag_non_unif_sey, flag_verbose_file=False, flag_verbose_stdout=False,
                  flag_assume_convex=True, context=xo.context_default):
 
-        print('Polygonal chamber - cython implementation')
+        print('Polygonal chamber')
 
         if type(filename_chm) == str:
             dict_chm = sio.loadmat(filename_chm)
@@ -104,27 +104,21 @@ class polyg_cham_geom_object(object):
             fbckt.close()
 
         self.context = context
-        if isinstance(context, xo.ContextCupy):
-            from . import geom_impact_poly_cupy as impl
-        else:
-            impl = gipc
-        self.impact_point_and_normal_impl = impl.impact_point_and_normal
 
         if self.flag_assume_convex:
             if not(self.is_convex()):
                 raise PyECLOUD_ChamberException(
                     'The polygon looks not convex!!!!\nIn this case you can use the general algorithm (probably slower) by setting:\nflag_assume_convex = False')
-            self.is_outside_impl = impl.is_outside_convex
             print('Assuming convex polygon')
         else:
-            self.is_outside_impl = impl.is_outside_nonconvex
             print('No assumption on the convexity of the polygon')
 
         self.Vx, self.Vy, self.Nx, self.Ny, self.L_edg = (
             context.nparray_to_context_array(a) for a in (self.Vx, self.Vy, self.Nx, self.Ny, self.L_edg))
 
     def is_outside(self, x_mp, y_mp):
-        return self.is_outside_impl(x_mp, y_mp, self.Vx, self.Vy, self.cx, self.cy, self.N_edg)
+        return kernels.is_outside(x_mp, y_mp, self.Vx, self.Vy, self.cx, self.cy, self.N_edg, self.flag_assume_convex,
+                                  context=self.context)
 
     def _report_backtrack_errors(self, kind, description, x_in_error, y_in_error, x_out_error, y_out_error):
         if not (self.flag_verbose_stdout or self.flag_verbose_file):
@@ -151,8 +145,9 @@ class polyg_cham_geom_object(object):
         N_impacts = len(x_in)
         self.N_mp_impact = self.N_mp_impact + N_impacts
 
-        x_int, y_int, z_int, Nx_int, Ny_int, i_found = self.impact_point_and_normal_impl(x_in, y_in, z_in, x_out, y_out, z_out,
-                                                                                         self.Vx, self.Vy, self.Nx, self.Ny, self.N_edg, resc_fac)
+        x_int, y_int, z_int, Nx_int, Ny_int, i_found = kernels.impact_point_and_normal(x_in, y_in, z_in, x_out, y_out, z_out,
+                                                                                       self.Vx, self.Vy, self.Nx, self.Ny, self.N_edg, resc_fac,
+                                                                                       context=self.context)
 
         mask_found = i_found >= 0
 
@@ -334,11 +329,11 @@ class polyg_cham_photoemission(polyg_cham_geom_object):
         self.phem_x0 = orig_Vx + self.distance_new_phem * self.normal_vect_x
         self.phem_y0 = orig_Vy + self.distance_new_phem * self.normal_vect_y
 
-        if self.is_convex():
-            self.is_outside_impl = gipc.is_outside_convex
+        self.context = xo.context_default
+        self.flag_assume_convex = self.is_convex()
+        if self.flag_assume_convex:
             print('Assuming convex polygon')
         else:
-            self.is_outside_impl = gipc.is_outside_nonconvex
             print('No assumption on the convexity of the polygon')
 
     def get_photoelectron_positions(self, N_mp_gen):
