@@ -5,374 +5,14 @@
 
 import math
 import numpy as np
-from .boris_cython import boris_step_multipole
-from .backend_context import cp
-if cp is not None:
-    from .boris_cupy_function import boris_c_cupy
+import xobjects as xo
+from . import boris_cython
 
-# Cache compiled kernels so we don’t recompile on every call
-_BORIS_KERNELS = {}
-
-_F32_SRC = r'''
-extern "C" __global__
-void boris_kernel_f32(
-    const int    N_sub_steps,
-    const int    N_multipoles,
-    const float  half_qm_dt,   // 0.5 * (charge/mass) * Dtt
-    const float  Dtt,
-    const float* __restrict__ B_field,   // [N_multipoles]
-    const float* __restrict__ B_skew,    // [N_multipoles]
-    float*       __restrict__ xn1,       // [N_mp]
-    float*       __restrict__ yn1,
-    float*       __restrict__ zn1,
-    float*       __restrict__ vxn1,
-    float*       __restrict__ vyn1,
-    float*       __restrict__ vzn1,
-    const float* __restrict__ Ex_n,      // [N_mp]
-    const float* __restrict__ Ey_n,      // [N_mp]
-    const float* __restrict__ Bx_n_custom, // [N_mp] (safe even if unused)
-    const float* __restrict__ By_n_custom,
-    const float* __restrict__ Bz_n_custom,
-    const int    custom_B,               // 0 or 1
-    const int    N_mp)
-{
-    int p = blockDim.x * blockIdx.x + threadIdx.x;
-    if (p >= N_mp) return;
-
-    // Load particle state to registers
-    float Ex_np = Ex_n[p];
-    float Ey_np = Ey_n[p];
-
-    float x  = xn1[p];
-    float y  = yn1[p];
-    float z  = zn1[p];
-    float vx = vxn1[p];
-    float vy = vyn1[p];
-    float vz = vzn1[p];
-
-    // Time integration
-    for (int isub = 0; isub < N_sub_steps; ++isub) {
-        // Multipole field evaluation at (x, y)
-        float By_n = (N_multipoles > 0) ? B_field[0] : 0.0f;
-        float Bx_n = (N_multipoles > 0) ? B_skew[0]  : 0.0f;
-        float Bz_n = 0.0f;
-
-        float rexy = 1.0f;
-        float imxy = 0.0f;
-
-        for (int order = 1; order < N_multipoles; ++order) {
-            float rexy0 = rexy;
-            rexy = rexy0 * x - imxy * y;
-            imxy = imxy * x + rexy0 * y;
-
-            By_n += B_field[order] * rexy - B_skew[order] * imxy;
-            Bx_n += B_field[order] * imxy + B_skew[order] * rexy;
-        }
-
-        if (custom_B) {
-            Bx_n += Bx_n_custom[p];
-            By_n += By_n_custom[p];
-            Bz_n += Bz_n_custom[p];
-        }
-
-        // Boris rotation (t = half_qm_dt * B, s = 2t/(1+t^2))
-        float tBx  = half_qm_dt * Bx_n;
-        float tBy  = half_qm_dt * By_n;
-        float tBz  = half_qm_dt * Bz_n;
-        float tBsq = tBx*tBx + tBy*tBy + tBz*tBz;
-        float inv  = 1.0f / (1.0f + tBsq);
-        float sBx  = 2.0f * tBx * inv;
-        float sBy  = 2.0f * tBy * inv;
-        float sBz  = 2.0f * tBz * inv;
-
-        // v_minus
-        float vx_min = vx + half_qm_dt * Ex_np;
-        float vy_min = vy + half_qm_dt * Ey_np;
-        float vz_min = vz;
-
-        // v' = v_min + v_min x tB
-        float vx_prime =  vy_min*tBz - vz_min*tBy + vx_min;
-        float vy_prime =  vz_min*tBx - vx_min*tBz + vy_min;
-        float vz_prime =  vx_min*tBy - vy_min*tBx + vz_min;
-
-        // v+ = v_min + v' x sB
-        float vx_plus =  vy_prime*sBz - vz_prime*sBy + vx_min;
-        float vy_plus =  vz_prime*sBx - vx_prime*sBz + vy_min;
-        float vz_plus =  vx_prime*sBy - vy_prime*sBx + vz_min;
-
-        // second half E-kick
-        vx = vx_plus + half_qm_dt * Ex_np;
-        vy = vy_plus + half_qm_dt * Ey_np;
-        vz = vz_plus;
-
-        // drift
-        x += vx * Dtt;
-        y += vy * Dtt;
-        z += vz * Dtt;
-    }
-
-    // Write back once
-    xn1[p]  = x;   yn1[p]  = y;   zn1[p]  = z;
-    vxn1[p] = vx;  vyn1[p] = vy;  vzn1[p] = vz;
-}
-'''
-
-_F64_SRC = r'''
-extern "C" __global__
-void boris_kernel_f64(
-    const int     N_sub_steps,
-    const int     N_multipoles,
-    const double  half_qm_dt,
-    const double  Dtt,
-    const double* __restrict__ B_field,
-    const double* __restrict__ B_skew,
-    double*       __restrict__ xn1,
-    double*       __restrict__ yn1,
-    double*       __restrict__ zn1,
-    double*       __restrict__ vxn1,
-    double*       __restrict__ vyn1,
-    double*       __restrict__ vzn1,
-    const double* __restrict__ Ex_n,
-    const double* __restrict__ Ey_n,
-    const double* __restrict__ Bx_n_custom,
-    const double* __restrict__ By_n_custom,
-    const double* __restrict__ Bz_n_custom,
-    const int     custom_B,
-    const int     N_mp)
-{
-    int p = blockDim.x * blockIdx.x + threadIdx.x;
-    if (p >= N_mp) return;
-
-    double Ex_np = Ex_n[p];
-    double Ey_np = Ey_n[p];
-
-    double x  = xn1[p];
-    double y  = yn1[p];
-    double z  = zn1[p];
-    double vx = vxn1[p];
-    double vy = vyn1[p];
-    double vz = vzn1[p];
-
-    for (int isub = 0; isub < N_sub_steps; ++isub) {
-        double By_n = (N_multipoles > 0) ? B_field[0] : 0.0;
-        double Bx_n = (N_multipoles > 0) ? B_skew[0]  : 0.0;
-        double Bz_n = 0.0;
-
-        double rexy = 1.0;
-        double imxy = 0.0;
-
-        for (int order = 1; order < N_multipoles; ++order) {
-            double rexy0 = rexy;
-            rexy = rexy0 * x - imxy * y;
-            imxy = imxy * x + rexy0 * y;
-
-            By_n += B_field[order] * rexy - B_skew[order] * imxy;
-            Bx_n += B_field[order] * imxy + B_skew[order] * rexy;
-        }
-
-        if (custom_B) {
-            Bx_n += Bx_n_custom[p];
-            By_n += By_n_custom[p];
-            Bz_n += Bz_n_custom[p];
-        }
-
-        double tBx  = half_qm_dt * Bx_n;
-        double tBy  = half_qm_dt * By_n;
-        double tBz  = half_qm_dt * Bz_n;
-        double tBsq = tBx*tBx + tBy*tBy + tBz*tBz;
-        double inv  = 1.0 / (1.0 + tBsq);
-        double sBx  = 2.0 * tBx * inv;
-        double sBy  = 2.0 * tBy * inv;
-        double sBz  = 2.0 * tBz * inv;
-
-        double vx_min = vx + half_qm_dt * Ex_np;
-        double vy_min = vy + half_qm_dt * Ey_np;
-        double vz_min = vz;
-
-        double vx_prime =  vy_min*tBz - vz_min*tBy + vx_min;
-        double vy_prime =  vz_min*tBx - vx_min*tBz + vy_min;
-        double vz_prime =  vx_min*tBy - vy_min*tBx + vz_min;
-
-        double vx_plus =  vy_prime*sBz - vz_prime*sBy + vx_min;
-        double vy_plus =  vz_prime*sBx - vx_prime*sBz + vy_min;
-        double vz_plus =  vx_prime*sBy - vy_prime*sBx + vz_min;
-
-        vx = vx_plus + half_qm_dt * Ex_np;
-        vy = vy_plus + half_qm_dt * Ey_np;
-        vz = vz_plus;
-
-        x += vx * Dtt;
-        y += vy * Dtt;
-        z += vz * Dtt;
-    }
-
-    xn1[p]  = x;   yn1[p]  = y;   zn1[p]  = z;
-    vxn1[p] = vx;  vyn1[p] = vy;  vzn1[p] = vz;
-}
-'''
-
-def _get_boris_kernel(dtype):
-    """Compile (once) and return the RawKernel matching dtype."""
-    if dtype == cp.float32:
-        name, src = "boris_kernel_f32", _F32_SRC
-    elif dtype == cp.float64:
-        name, src = "boris_kernel_f64", _F64_SRC
-    else:
-        raise TypeError(f"Unsupported dtype {dtype}; use float32 or float64.")
-
-    if name not in _BORIS_KERNELS:
-        _BORIS_KERNELS[name] = cp.RawKernel(src, name, options=('--std=c++11',), backend='nvrtc')
-    return _BORIS_KERNELS[name]
-def boris_c_gpu(
-    N_sub_steps, Dtt,
-    B_field, B_skew,
-    xn1, yn1, zn1,
-    vxn1, vyn1, vzn1,
-    Ex_n, Ey_n,
-    charge, mass,
-    Bx_n_custom=None, By_n_custom=None, Bz_n_custom=None,
-    custom_B=False,
-    threads_per_block=256
-):
-    """
-    CuPy accelerated Boris pusher with multipoles.
-    - Launches one kernel; maps one thread per particle.
-    - Updates arrays IN PLACE and also returns them.
-
-    All array arguments should be CuPy arrays on device and have the same dtype (float32/float64).
-    Shapes:
-      * scalars per particle: xn1, yn1, zn1, vxn1, vyn1, vzn1, Ex_n, Ey_n, (Bx/By/Bz)_custom  -> (N_mp,)
-      * field multipoles: B_field, B_skew -> (N_multipoles,)
-    """
-    # Ensure CuPy arrays and contiguity; infer dtype from state arrays
-    for arr in (xn1, yn1, zn1, vxn1, vyn1, vzn1, Ex_n, Ey_n, B_field, B_skew):
-        if not isinstance(arr, cp.ndarray):
-            raise TypeError("All inputs must be CuPy arrays already on device.")
-    dtype = xn1.dtype
-    if any(a.dtype != dtype for a in (yn1, zn1, vxn1, vyn1, vzn1, Ex_n, Ey_n, B_field, B_skew)):
-        raise TypeError("All arrays must have the same dtype (float32 or float64).")
-
-    xn1  = cp.ascontiguousarray(xn1)
-    yn1  = cp.ascontiguousarray(yn1)
-    zn1  = cp.ascontiguousarray(zn1)
-    vxn1 = cp.ascontiguousarray(vxn1)
-    vyn1 = cp.ascontiguousarray(vyn1)
-    vzn1 = cp.ascontiguousarray(vzn1)
-    Ex_n = cp.ascontiguousarray(Ex_n)
-    Ey_n = cp.ascontiguousarray(Ey_n)
-    B_field = cp.ascontiguousarray(B_field)
-    B_skew  = cp.ascontiguousarray(B_skew)
-
-    N_mp = xn1.size
-    N_multipoles = B_field.size
-    if B_skew.size != N_multipoles:
-        raise ValueError("B_field and B_skew must have the same length (N_multipoles).")
-
-    # Provide safe placeholders for custom_B pointers
-    if not custom_B:
-        Bx_n_custom = cp.zeros_like(xn1)
-        By_n_custom = cp.zeros_like(xn1)
-        Bz_n_custom = cp.zeros_like(xn1)
-    else:
-        for arr in (Bx_n_custom, By_n_custom, Bz_n_custom):
-            if not isinstance(arr, cp.ndarray):
-                raise TypeError("Custom B arrays must be CuPy arrays when custom_B=True.")
-            if arr.dtype != dtype:
-                raise TypeError("Custom B arrays must have the same dtype as the state arrays.")
-        Bx_n_custom = cp.ascontiguousarray(Bx_n_custom)
-        By_n_custom = cp.ascontiguousarray(By_n_custom)
-        Bz_n_custom = cp.ascontiguousarray(Bz_n_custom)
-
-    # Precompute constants on host (cast to dtype)
-    qm = (charge / mass)
-    half_qm_dt = dtype.type(0.5) * dtype.type(qm) * dtype.type(Dtt)
-    Dtt_typed = dtype.type(Dtt)
-
-    # Launch
-    blocks = (N_mp + threads_per_block - 1) // threads_per_block
-    ker = _get_boris_kernel(dtype)
-    ker((blocks,), (threads_per_block,),
-        (int(N_sub_steps), int(N_multipoles), half_qm_dt, Dtt_typed,
-         B_field, B_skew,
-         xn1, yn1, zn1,
-         vxn1, vyn1, vzn1,
-         Ex_n, Ey_n,
-         Bx_n_custom, By_n_custom, Bz_n_custom,
-         int(bool(custom_B)), int(N_mp))
-    )
-    # Optional: cp.cuda.runtime.deviceSynchronize()
-
-    return xn1, yn1, zn1, vxn1, vyn1, vzn1
-def boris_c_gpu_cleanedup(
-    N_sub_steps, Dtt,
-    B_field, B_skew,
-    xn1, yn1, zn1,
-    vxn1, vyn1, vzn1,
-    Ex_n, Ey_n,
-    charge, mass,
-    Bx_n_custom=None, By_n_custom=None, Bz_n_custom=None,
-    custom_B=False,
-    threads_per_block=512
-):
-    """
-    CuPy accelerated Boris pusher with multipoles.
-    - Launches one kernel; maps one thread per particle.
-    - Updates arrays IN PLACE and also returns them.
-
-    All array arguments should be CuPy arrays on device and have the same dtype (float32/float64).
-    Shapes:
-      * scalars per particle: xn1, yn1, zn1, vxn1, vyn1, vzn1, Ex_n, Ey_n, (Bx/By/Bz)_custom  -> (N_mp,)
-      * field multipoles: B_field, B_skew -> (N_multipoles,)
-    """
-
-    xn1  = cp.ascontiguousarray(xn1)
-    yn1  = cp.ascontiguousarray(yn1)
-    zn1  = cp.ascontiguousarray(zn1)
-    vxn1 = cp.ascontiguousarray(vxn1)
-    vyn1 = cp.ascontiguousarray(vyn1)
-    vzn1 = cp.ascontiguousarray(vzn1)
-    Ex_n = cp.ascontiguousarray(Ex_n)
-    Ey_n = cp.ascontiguousarray(Ey_n)
-    B_field = cp.ascontiguousarray(B_field)
-    B_skew  = cp.ascontiguousarray(B_skew)
-
-    N_mp = xn1.size
-    N_multipoles = B_field.size
-
-    # Provide safe placeholders for custom_B pointers
-    if not custom_B:
-        Bx_n_custom = cp.zeros_like(xn1)
-        By_n_custom = cp.zeros_like(xn1)
-        Bz_n_custom = cp.zeros_like(xn1)
-    else:
-        Bx_n_custom = cp.ascontiguousarray(Bx_n_custom)
-        By_n_custom = cp.ascontiguousarray(By_n_custom)
-        Bz_n_custom = cp.ascontiguousarray(Bz_n_custom)
-
-    # Precompute constants on host (cast to dtype)
-    qm = (charge / mass)
-    half_qm_dt = 0.5 * qm * Dtt
-
-    # Launch
-    blocks = (N_mp + threads_per_block - 1) // threads_per_block
-    ker = cp.RawKernel(_F64_SRC,"boris_kernel_f64", options=('--std=c++11',), backend='nvrtc')
-    ker((blocks,), (threads_per_block,),
-        (int(N_sub_steps), int(N_multipoles), half_qm_dt, Dtt,
-         B_field, B_skew,
-         xn1, yn1, zn1,
-         vxn1, vyn1, vzn1,
-         Ex_n, Ey_n,
-         Bx_n_custom, By_n_custom, Bz_n_custom,
-         int(bool(custom_B)), int(N_mp))
-    )
-    # Optional: cp.cuda.runtime.deviceSynchronize()
-
-    return xn1, yn1, zn1, vxn1, vyn1, vzn1
 
 class pusher_Boris_multipole():
 
     def __init__(self, Dt, N_sub_steps=1, B_multip=None, B_skew=None,
-        B0x=None, B0y=None, B0z=None, use_gpu=False):
+        B0x=None, B0y=None, B0z=None, context=xo.context_default):
 
         self.N_sub_steps = N_sub_steps
         self.Dt = Dt
@@ -397,34 +37,34 @@ class pusher_Boris_multipole():
         self.B0x = B0x
         self.B0y = B0y
         self.B0z = B0z
-        self.use_gpu = use_gpu
-        self.array_backend = cp if use_gpu else np
-        self._B_field_gpu = None
-        self._B_field_skew_gpu = None
+
+        self.context = context
+        if isinstance(context, xo.ContextCupy):
+            from . import boris_cupy as boris_impl
+        else:
+            boris_impl = boris_cython
+        self.boris_step_multipole = boris_impl.boris_step_multipole
+        self.B_field = context.nparray_to_context_array(self.B_field)
+        self.B_field_skew = context.nparray_to_context_array(self.B_field_skew)
         print("Tracker: Boris multipole")
 
         print("N_subst_init=%d" % self.N_sub_steps)
 
-    # @profile
+    #@profile
     def step(self, MP_e, Ex_n, Ey_n, Ez_n=0., Bx_n=None, By_n=None, Bz_n=None):
         MP_e = self.stepcustomDt(MP_e, Ex_n, Ey_n, Ez_n,
             Bx_n, By_n, Bz_n,
             Dt_substep=self.Dtt, N_sub_steps=self.N_sub_steps)
         return MP_e
+
     def stepcustomDt(self, MP_e, Ex_n, Ey_n, Ez_n=0.,
         Bx_n=None, By_n=None, Bz_n=None,
         Dt_substep=None, N_sub_steps=None):
 
-        use_gpu = self.use_gpu or getattr(MP_e, "use_gpu", False)
-        # print(type(MP_e.N_mp))
-        if use_gpu and not getattr(MP_e, "use_gpu", False):
-            MP_e.move_to_gpu()
-
-        backend = cp if use_gpu else np
         custom_B = 0
-        Bx_arr = backend.zeros(MP_e.N_mp)
-        By_arr = backend.zeros(MP_e.N_mp)
-        Bz_arr = backend.zeros(MP_e.N_mp)
+        Bx_arr = self.context.zeros(MP_e.N_mp)
+        By_arr = self.context.zeros(MP_e.N_mp)
+        Bz_arr = self.context.zeros(MP_e.N_mp)
 
         if self.B0x is not None:
             Bx_arr += self.B0x
@@ -447,6 +87,7 @@ class pusher_Boris_multipole():
             custom_B = 1
 
         if MP_e.N_mp > 0:
+
             xn1 = MP_e.x_mp[0:MP_e.N_mp]
             yn1 = MP_e.y_mp[0:MP_e.N_mp]
             zn1 = MP_e.z_mp[0:MP_e.N_mp]
@@ -457,22 +98,8 @@ class pusher_Boris_multipole():
             if Ez_n != 0.:
                 raise ValueError('Oooops! Not implemented....')
 
-            if use_gpu:
-                if self._B_field_gpu is None:
-                    self._B_field_gpu = cp.asarray(self.B_field)
-                    self._B_field_skew_gpu = cp.asarray(self.B_field_skew)
+            self.boris_step_multipole(N_sub_steps, Dt_substep, self.B_field, self.B_field_skew,
+                         xn1, yn1, zn1, vxn1, vyn1, vzn1,
+                         Ex_n, Ey_n, Bx_arr, By_arr, Bz_arr, custom_B, MP_e.charge, MP_e.mass)
 
-                boris_c_gpu(
-                    N_sub_steps, Dt_substep,
-                    self._B_field_gpu, self._B_field_skew_gpu,
-                    xn1, yn1, zn1,
-                    vxn1, vyn1, vzn1,
-                    Ex_n, Ey_n,
-                    MP_e.charge, MP_e.mass,
-                    Bx_arr, By_arr, Bz_arr,
-                    bool(custom_B))
-            else:
-                boris_step_multipole(N_sub_steps, Dt_substep, self.B_field, self.B_field_skew,
-                             xn1, yn1, zn1, vxn1, vyn1, vzn1,
-                             Ex_n, Ey_n, Bx_arr, By_arr, Bz_arr, custom_B, MP_e.charge, MP_e.mass)
         return MP_e

@@ -45,7 +45,7 @@ from . import parse_cloud_file as pcf
 from . import input_parameters_format_specification as inp_spec
 from . import cloud_manager as cman
 from . import cross_ionization as cion
-from .backend_context import build_backend_context
+import xobjects as xo
 
 def read_parameter_files(pyecl_input_folder='./', skip_beam_files=False):
     simulation_param_file = 'simulation_parameters.input'
@@ -99,7 +99,7 @@ def read_input_files_and_init_components(pyecl_input_folder='./', skip_beam=Fals
     # Config object
     cc = mlm.obj_from_dict(config_dict)
     cc.use_gpu = bool(int(os.environ.get('PYECL_USE_GPU', cc.use_gpu)))
-    backend_context = build_backend_context(cc.use_gpu)
+    context = xo.ContextCupy() if cc.use_gpu else xo.context_default
 
     # Init beam and possibly second beams
     if not skip_beam:
@@ -155,7 +155,7 @@ def read_input_files_and_init_components(pyecl_input_folder='./', skip_beam=Fals
         'flag_verbose_file': cc.flag_verbose_file,
         'flag_verbose_stdout': cc.flag_verbose_stdout,
         'flag_assume_convex': cc.flag_assume_convex,
-        'use_gpu': cc.use_gpu,
+        'context': context,
     }
 
     if cc.chamb_type == 'ellip':
@@ -198,7 +198,7 @@ def read_input_files_and_init_components(pyecl_input_folder='./', skip_beam=Fals
                                          chamb=chamb, sigmax=b_par.sigmax, sigmay=b_par.sigmay,
                                          x_beam_pos=b_par.x_beam_pos, y_beam_pos=b_par.y_beam_pos, save_beam_field_file_as=b_par.save_beam_field_file_as,
                                          Nx=b_par.Nx, Ny=b_par.Ny, nimag=b_par.nimag, progress_mapgen_file=progress_mapgen_file,
-                                         use_gpu=cc.use_gpu)
+                                         context=context)
         
         if beamtim.N_pass_tot % cc.save_mat_every != 0:
             raise ValueError("Variable save_mat_every=" + str(cc.save_mat_every) + " does not divide the total number of passages=" + str(beamtim.N_pass_tot))
@@ -229,7 +229,7 @@ def read_input_files_and_init_components(pyecl_input_folder='./', skip_beam=Fals
                                                              x_beam_pos=sb_par.x_beam_pos, y_beam_pos=sb_par.y_beam_pos, save_beam_field_file_as=sb_par.save_beam_field_file_as,
                                                              flag_secodary_beam=True, t_primary_beam=beamtim.t,
                                                              Nx=sb_par.Nx, Ny=sb_par.Ny, nimag=sb_par.nimag, progress_mapgen_file=(cc.progress_path + ('_mapgen_sec_%d' % ii)),
-                                                             use_gpu=cc.use_gpu))
+                                                             context=context))
     else:
         beamtim = None
         sec_beams_list = []
@@ -253,7 +253,7 @@ def read_input_files_and_init_components(pyecl_input_folder='./', skip_beam=Fals
                                            Dh_U_eV=cc.Dh_electric_energy)
         else:
             spacech_ele_sim = scc.space_charge(chamb, cc.Dh_sc, Dt_sc=cc.Dt_sc, sparse_solver=cc.sparse_solver, PyPICmode=cc.PyPICmode,
-                                        use_gpu=cc.use_gpu,
+                                        context=context,
                                         f_telescope=cc.f_telescope, target_grid=cc.target_grid, N_nodes_discard=cc.N_nodes_discard, N_min_Dh_main=cc.N_min_Dh_main,
                                         Dh_U_eV=cc.Dh_electric_energy)
 
@@ -284,7 +284,7 @@ def read_input_files_and_init_components(pyecl_input_folder='./', skip_beam=Fals
                              N_mp_soft_regen=thiscloud.N_mp_soft_regen, N_mp_after_soft_regen=thiscloud.N_mp_after_soft_regen,
                              N_mp_async_regen=thiscloud.N_mp_async_regen, N_mp_after_async_regen=thiscloud.N_mp_after_async_regen,
                              charge=thiscloud.cloud_charge, mass=thiscloud.cloud_mass, flag_lifetime_hist = thiscloud.flag_lifetime_hist,
-                             name=thiscloud.cloud_name, backend_context=backend_context)
+                             name=thiscloud.cloud_name, context=context)
 
         # Init secondary emission object
         if thiscloud.switch_model == 'perfect_absorber':
@@ -310,7 +310,7 @@ def read_input_files_and_init_components(pyecl_input_folder='./', skip_beam=Fals
                     switch_no_increase_energy=thiscloud.switch_no_increase_energy,
                     thresh_low_energy=thiscloud.thresh_low_energy,
                     secondary_angle_distribution=thiscloud.secondary_angle_distribution,
-                    backend_context=backend_context,
+                    context=context,
                     **kwargs_secem)
             elif thiscloud.switch_model in (1, 'ACC_LOW'):
                 sey_mod = SEY_model_acc_low_ene(thiscloud.Emax, thiscloud.del_max, thiscloud.R0,
@@ -391,7 +391,7 @@ def read_input_files_and_init_components(pyecl_input_folder='./', skip_beam=Fals
             thiscloud.Dx_hist, thiscloud.scrub_en_th, cc.Nbin_En_hist, cc.En_hist_max,
             cc.Nbin_lifetime_hist, cc.lifetime_hist_max, cc.flag_lifetime_hist,
             flag_seg=flag_seg, flag_En_hist_seg=thiscloud.flag_En_hist_seg,
-            cos_angle_width=cc.cos_angle_width, backend_context=backend_context)
+            cos_angle_width=cc.cos_angle_width, context=context)
 
         # Init gas ionization and photoemission
         if thiscloud.gas_ion_flag == 1:
@@ -404,7 +404,7 @@ def read_input_files_and_init_components(pyecl_input_folder='./', skip_beam=Fals
                 )
             resgasion = gic.residual_gas_ionization(thiscloud.unif_frac, thiscloud.P_nTorr, thiscloud.sigma_ion_MBarn,
                                                     thiscloud.Temp_K, chamb, thiscloud.E_init_ion, thiscloud.flag_lifetime_hist,
-                                                    backend_context=backend_context)
+                                                    context=context)
         else:
             resgasion = None
 
@@ -412,12 +412,12 @@ def read_input_files_and_init_components(pyecl_input_folder='./', skip_beam=Fals
             phemiss = gpc.photoemission(thiscloud.inv_CDF_refl_photoem_file, thiscloud.k_pe_st, thiscloud.refl_frac, thiscloud.e_pe_sigma, thiscloud.e_pe_max,
                                         thiscloud.alimit, thiscloud.x0_refl, thiscloud.y0_refl, thiscloud.out_radius, chamb, thiscloud.phem_resc_fac,
                                         thiscloud.energy_distribution, thiscloud.photoelectron_angle_distribution, beamtim, thiscloud.flag_continuous_emission,
-                                        backend_context=backend_context)
+                                        context=context)
         elif thiscloud.photoem_flag in (2, 'from_file'):
             phemiss = gpc.photoemission_from_file(thiscloud.inv_CDF_all_photoem_file, chamb, thiscloud.phem_resc_fac, thiscloud.energy_distribution,
                                                   thiscloud.e_pe_sigma, thiscloud.e_pe_max, thiscloud.k_pe_st, thiscloud.out_radius,
                                                   thiscloud.photoelectron_angle_distribution, beamtim, thiscloud.flag_continuous_emission,
-                                                  backend_context=backend_context)
+                                                  context=context)
         elif thiscloud.photoem_flag in (3, 'per_segment'):
 
             if os.path.isfile(pyecl_input_folder + '/' + thiscloud.filename_chm_photoem):
@@ -432,7 +432,7 @@ def read_input_files_and_init_components(pyecl_input_folder='./', skip_beam=Fals
                 raise gipfi.PyECLOUD_ChamberException('Chambers for secondary emission and photoemission do not have the same shape!')
             phemiss = gpc.photoemission_per_segment(chamb_phemiss, thiscloud.energy_distribution, thiscloud.e_pe_sigma, thiscloud.e_pe_max, thiscloud.k_pe_st,
                                                     thiscloud.photoelectron_angle_distribution, beamtim, thiscloud.flag_continuous_emission,
-                                                    backend_context=backend_context)
+                                                    context=context)
         else:
             phemiss = None
 
@@ -498,7 +498,7 @@ def read_input_files_and_init_components(pyecl_input_folder='./', skip_beam=Fals
                                                           cc.B_map_file, cc.fact_Bmap, cc.B_zero_thrhld)
         elif cc.track_method == 'BorisMultipole':
             dynamics = dynmul.pusher_Boris_multipole(Dt=cc.Dt, N_sub_steps=cc.N_sub_steps, B_multip=cc.B_multip, B_skew=cc.B_skew,
-                        B0x=cc.B0x, B0y=cc.B0y, B0z=cc.B0z, use_gpu=cc.use_gpu)
+                        B0x=cc.B0x, B0y=cc.B0y, B0z=cc.B0z, context=context)
         else:
             raise inp_spec.PyECLOUD_ConfigException("track_method should be 'Boris' or 'StrongBdip' or 'StrongBgen' or 'BorisMultipole'")
 

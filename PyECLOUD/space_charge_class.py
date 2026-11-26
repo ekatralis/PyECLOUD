@@ -6,7 +6,8 @@
 import numpy as np
 from scipy.constants import epsilon_0
 from scipy.constants import e as qe
-from .backend_context import cp
+import xobjects as xo
+from . import geom_impact_poly_fast_impact as gipfi
 
 na = lambda x: np.array([x])
 
@@ -15,18 +16,15 @@ class space_charge:
     #@profile
 
     def __init__(self, chamb, Dh, Dt_sc=None, PyPICmode='FiniteDifferences_ShortleyWeller' , sparse_solver='PyKLU',
-                 use_gpu=False,
-                 f_telescope=None, target_grid=None, N_nodes_discard=None, N_min_Dh_main=None, Dh_U_eV=None):
+                 f_telescope=None, target_grid=None, N_nodes_discard=None, N_min_Dh_main=None, Dh_U_eV=None,
+                 context=xo.context_default):
 
         print('Start space charge init.')
-        self.flagGPU = False
-        self.array_backend = np
-        if use_gpu and PyPICmode == 'FiniteDifferences_ShortleyWeller':
-            PyPICmode = 'CUDAFiniteDifferences_ShortleyWeller'
-        elif use_gpu and PyPICmode == 'FiniteDifferences_Staircase':
-            PyPICmode = 'CUDAFiniteDifferences_Staircase'
-        elif use_gpu and PyPICmode == 'ShortleyWeller_WithTelescopicGrids':
-            PyPICmode = 'CUDAShortleyWeller_WithTelescopicGrids'
+        if isinstance(context, xo.ContextCupy):
+            PyPICmode = 'CUDA' + PyPICmode
+            # PyPIC builds its matrices on the host
+            chamb = gipfi.polyg_cham_geom_object(chamb.dict_chm, flag_non_unif_sey=False,
+                                                 flag_assume_convex=chamb.flag_assume_convex)
 
         if PyPICmode == 'FiniteDifferences_ShortleyWeller':
             import PyPIC.FiniteDifferences_ShortleyWeller_SquareGrid as PIC_FDSW
@@ -71,7 +69,6 @@ class space_charge:
             self.yn = None  # not implemented in this mode (for now)
         elif PyPICmode == 'CUDAShortleyWeller_WithTelescopicGrids':
             sparse_solver_GPU = "cuDSS"
-            self.flagGPU = True
             import PyPIC.CUDAFiniteDifferences_ShortleyWeller_SquareGrid as PIC_FDSW
             PyPICmain = PIC_FDSW.FiniteDifferences_ShortleyWeller_SquareGrid(chamb=chamb, Dh=Dh, sparse_solver=sparse_solver_GPU)
             import PyPIC.CUDAMultiGrid as PIC_MG
@@ -80,24 +77,19 @@ class space_charge:
             self.xn = None  # not implemented in this mode (for now)
             self.yn = None  # not implemented in this mode (for now)
         elif PyPICmode == 'CUDAFiniteDifferences_ShortleyWeller':
-            self.flagGPU = True
             import PyPIC.CUDAFiniteDifferences_ShortleyWeller_SquareGrid as PIC_FDSW
             self.PyPICobj = PIC_FDSW.FiniteDifferences_ShortleyWeller_SquareGrid(
                 chamb=chamb, Dh=Dh, sparse_solver='cuDSS')
             self.xn = self.PyPICobj.xn
             self.yn = self.PyPICobj.yn
         elif PyPICmode == 'CUDAFiniteDifferences_Staircase':
-            self.flagGPU = True
             import PyPIC.CUDAFiniteDifferences_Staircase_SquareGrid as PIC_FDSQ
             self.PyPICobj = PIC_FDSQ.FiniteDifferences_Staircase_SquareGrid(
                 chamb=chamb, Dh=Dh, sparse_solver='cupy_splu')
             self.xn = self.PyPICobj.xn
             self.yn = self.PyPICobj.yn
         else:
-            raise ValueError('PyPICmode not recognized')
-
-        if self.flagGPU:
-            self.array_backend = cp
+            raise ValueError('PyPICmode %s not recognized' % PyPICmode)
 
         self.Dh = self.PyPICobj.Dh
         self.xg = self.PyPICobj.xg
@@ -164,10 +156,7 @@ class space_charge:
     #@profile
     def recompute_spchg_efield(self, MP_e, flag_solve=True, flag_reset=True):
         # scatter
-        if not self.flagGPU:
-            self.PyPICobj.scatter(MP_e.x_mp[0:MP_e.N_mp], MP_e.y_mp[0:MP_e.N_mp], MP_e.nel_mp[0:MP_e.N_mp], charge=MP_e.charge, flag_add=not(flag_reset))
-        else:
-            self.PyPICobj.scatter(cp.asarray(MP_e.x_mp[0:MP_e.N_mp]), cp.asarray(MP_e.y_mp[0:MP_e.N_mp]), cp.asarray(MP_e.nel_mp[0:MP_e.N_mp]), charge=MP_e.charge, flag_add=not(flag_reset))
+        self.PyPICobj.scatter(MP_e.x_mp[0:MP_e.N_mp], MP_e.y_mp[0:MP_e.N_mp], MP_e.nel_mp[0:MP_e.N_mp], charge=MP_e.charge, flag_add=not(flag_reset))
         # solve
         if flag_solve:
 

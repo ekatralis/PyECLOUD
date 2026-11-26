@@ -204,14 +204,9 @@ class BuildupSimulation(object):
         else:
             ## Compute electron space charge electric field
             Ex_sc_n, Ey_sc_n = self.spacech_ele.get_sc_eletric_field(MP_e)
-            if getattr(MP_e, "use_gpu", False):
-                Bx_sc_n = 0.0
-                By_sc_n = 0.0
-                Bz_sc_n = 0.0
-            else:
-                Bx_sc_n = 0.0
-                By_sc_n = 0.0
-                Bz_sc_n = 0.0
+            Bx_sc_n = 0.0
+            By_sc_n = 0.0
+            Bz_sc_n = 0.0
 
         return Ex_sc_n, Ey_sc_n, Bx_sc_n, By_sc_n, Bz_sc_n
 

@@ -7,24 +7,17 @@
 import time
 from functools import partial
 import numpy as np
+import numpy.random as random
 from scipy.constants import e as qe
 import scipy.stats as stats
-from .backend_context import build_backend_context
+import xobjects as xo
 
 # Secondary electron secondaries
 
 
-def _resolve_backend_context(backend_context):
-    if backend_context is None:
-        return build_backend_context(False)
-    return backend_context
-
-
 def sec_energy_hilleret_model2(switch_no_increase_energy, Ngen, sigmafit, mufit, E_th,
-                               En_impact_eV, thresh_low_energy, backend_context=None):
-    backend_context = _resolve_backend_context(backend_context)
-    array_backend = backend_context.array_backend
-    random_backend = backend_context.random_backend
+                               En_impact_eV, thresh_low_energy, context=xo.context_default):
+    xp = context.nplike_lib
 
     if switch_no_increase_energy in (0, 2):
         # Lognormal distribution truncated at En_emit_max, sampled by inverse transform:
@@ -32,48 +25,48 @@ def sec_energy_hilleret_model2(switch_no_increase_energy, Ngen, sigmafit, mufit,
         if switch_no_increase_energy == 0:
             En_emit_max = E_th
         else:  # Cut emitted energy at En_impact_eV
-            En_emit_max = array_backend.minimum(En_impact_eV, E_th)
-        special = backend_context.special
-        p_max = special.ndtr((array_backend.log(En_emit_max) - mufit) / sigmafit)
-        en_eV = array_backend.exp(mufit + sigmafit * special.ndtri(p_max * random_backend.rand(Ngen)))
+            En_emit_max = xp.minimum(En_impact_eV, E_th)
+        special = context.splike_lib.special
+        p_max = special.ndtr((xp.log(En_emit_max) - mufit) / sigmafit)
+        en_eV = xp.exp(mufit + sigmafit * special.ndtri(p_max * xp.random.rand(Ngen)))
 
         if switch_no_increase_energy == 2:
             # Linear PDF for impacting energies < thresh_low_energy
             flag_low_energy = En_impact_eV < thresh_low_energy
-            en_eV = array_backend.where(flag_low_energy, En_impact_eV * array_backend.sqrt(random_backend.rand(Ngen)), en_eV)
+            en_eV = xp.where(flag_low_energy, En_impact_eV * xp.sqrt(xp.random.rand(Ngen)), en_eV)
 
     elif switch_no_increase_energy == 1:
 
         raise ValueError('This part of the code is not supported anymore!')
 
-        en_eV = array_backend.zeros_like(En_impact_eV, dtype=float)
+        en_eV = np.zeros_like(En_impact_eV, dtype=float)
 
         flag_low_energy = En_impact_eV < thresh_low_energy
         flag_high_energy = ~(flag_low_energy)
-        N_low_ene = backend_context.count_nonzero(flag_low_energy)
-        N_high_ene = backend_context.count_nonzero(flag_high_energy)
+        N_low_ene = np.sum(flag_low_energy)
+        N_high_ene = np.sum(flag_high_energy)
 
         #generate low energy
-        en_eV_le = random_backend.randn(N_low_ene)  # in eV
-        flag_negat = array_backend.logical_or(en_eV_le < 0., en_eV_le > 4.)
-        N_neg = backend_context.count_nonzero(flag_negat)
+        en_eV_le = random.randn(N_low_ene)  # in eV
+        flag_negat = np.logical_or(en_eV_le < 0., en_eV_le > 4.)
+        N_neg = np.sum(flag_negat)
         while(N_neg > 0):
-            en_eV_le[flag_negat] = random_backend.randn(N_neg)  # in eV
-            flag_negat = array_backend.logical_or(en_eV_le < 0., en_eV_le > 4.)
-            N_neg = backend_context.count_nonzero(flag_negat)
+            en_eV_le[flag_negat] = random.randn(N_neg)  # in eV
+            flag_negat = np.logical_or(en_eV_le < 0., en_eV_le > 4.)
+            N_neg = np.sum(flag_negat)
         sigma_le = En_impact_eV[flag_low_energy] / 4.
         en_eV_le = (en_eV_le + 2.) * sigma_le
 
         #generate high energy
-        en_eV_he = random_backend.lognormal(mufit, sigmafit, N_high_ene)
+        en_eV_he = random.lognormal(mufit, sigmafit, N_high_ene)
 
-        flag_above_th = array_backend.logical_or(en_eV_he > E_th, (en_eV_he - En_impact_eV[flag_high_energy]) > 0)
-        Nabove_th = backend_context.count_nonzero(flag_above_th)
+        flag_above_th = np.logical_or(en_eV_he > E_th, (en_eV_he - En_impact_eV[flag_high_energy]) > 0)
+        Nabove_th = np.sum(flag_above_th)
 
         while Nabove_th > 0:
-            en_eV_he[flag_above_th] = random_backend.lognormal(mufit, sigmafit, Nabove_th)
-            flag_above_th = array_backend.logical_or(en_eV_he > E_th, (en_eV_he - En_impact_eV[flag_high_energy]) > 0)
-            Nabove_th = backend_context.count_nonzero(flag_above_th)
+            en_eV_he[flag_above_th] = random.lognormal(mufit, sigmafit, Nabove_th)
+            flag_above_th = np.logical_or(en_eV_he > E_th, (en_eV_he - En_impact_eV[flag_high_energy]) > 0)
+            Nabove_th = np.sum(flag_above_th)
 
         en_eV[flag_high_energy] = en_eV_he
         en_eV[flag_low_energy] = en_eV_le
@@ -95,17 +88,14 @@ def sec_energy_hilleret_model2(switch_no_increase_energy, Ngen, sigmafit, mufit,
 # https://cds.cern.ch/record/537336?ln=en
 
 # Fixed behavior
-def velocities_angle_cosine_3D(N_new_MP, En_gen, Norm_x, Norm_y, mass, backend_context=None):
-    backend_context = _resolve_backend_context(backend_context)
-    array_backend = backend_context.array_backend
-    random_backend = backend_context.random_backend
-    sin_theta_p = array_backend.sqrt(random_backend.rand(N_new_MP))
-    return _velocities_angle(N_new_MP, En_gen, Norm_x, Norm_y, sin_theta_p, mass, backend_context)
+def velocities_angle_cosine_3D(N_new_MP, En_gen, Norm_x, Norm_y, mass, context=xo.context_default):
+    sin_theta_p = context.nplike_lib.sqrt(context.nplike_lib.random.rand(N_new_MP))
+    return _velocities_angle(N_new_MP, En_gen, Norm_x, Norm_y, sin_theta_p, mass, context)
 
 # This has been the behavior of the code until the error was spotted.
 
 
-def velocities_angle_cosine_2D(N_new_MP, En_gen, Norm_x, Norm_y, mass, backend_context=None):
+def velocities_angle_cosine_2D(N_new_MP, En_gen, Norm_x, Norm_y, mass, context=xo.context_default):
     raise ValueError(
         "You are explicitly calling the deprecated cosine_2D emission angle distribution."
         "The cosine_2D emission angle distribution is deprecated; "
@@ -131,19 +121,17 @@ def _velocities_angle_kernel(xp, En_gen, Norm_x, Norm_y, sin_theta_p, u_phi, mas
     return vx_gen, vy_gen, vz_gen
 
 
-def _velocities_angle(N_new_MP, En_gen, Norm_x, Norm_y, sin_theta_p, mass, backend_context):
-    u_phi = backend_context.random_backend.rand(N_new_MP)
-    return backend_context.fuse(_velocities_angle_kernel)(En_gen, Norm_x, Norm_y, sin_theta_p, u_phi, mass)
+def _velocities_angle(N_new_MP, En_gen, Norm_x, Norm_y, sin_theta_p, mass, context):
+    u_phi = context.nplike_lib.random.rand(N_new_MP)
+    return context.fuse(_velocities_angle_kernel)(En_gen, Norm_x, Norm_y, sin_theta_p, u_phi, mass)
 
 
-def velocities_angle_normal_emission(N_new_MP, En_gen, Norm_x, Norm_y, mass, backend_context=None):
-    backend_context = _resolve_backend_context(backend_context)
-    array_backend = backend_context.array_backend
-    v_gen_mod = array_backend.sqrt(2. * qe / mass * En_gen)
+def velocities_angle_normal_emission(N_new_MP, En_gen, Norm_x, Norm_y, mass, context=xo.context_default):
+    v_gen_mod = context.nplike_lib.sqrt(2. * qe / mass * En_gen)
 
     vx_gen = v_gen_mod * Norm_x
     vy_gen = v_gen_mod * Norm_y
-    vz_gen = array_backend.zeros_like(v_gen_mod)
+    vz_gen = context.nplike_lib.zeros_like(v_gen_mod)
 
     return vx_gen, vy_gen, vz_gen
 
@@ -151,11 +139,10 @@ def velocities_angle_normal_emission(N_new_MP, En_gen, Norm_x, Norm_y, mass, bac
 # Interface
 
 
-def get_angle_dist_func(string, backend_context=None):
-    backend_context = _resolve_backend_context(backend_context)
+def get_angle_dist_func(string, context=xo.context_default):
     if string == 'cosine_3D':
         print('Using cosine_3D emission angle distribution.')
-        return partial(velocities_angle_cosine_3D, backend_context=backend_context)
+        return partial(velocities_angle_cosine_3D, context=context)
     elif string == 'cosine_2D':
         raise ValueError("""
 The cosine_2D emission angle distribution is deprecated as of PyECLOUD v8.9.0!
@@ -169,7 +156,7 @@ of generated electrons (https://indico.cern.ch/event/673160/).
 """)
     elif string == 'normal_emission':
         print('Electrons are emmited orthogonally to the chamber surface.')
-        return partial(velocities_angle_normal_emission, backend_context=backend_context)
+        return partial(velocities_angle_normal_emission, context=context)
     else:
         raise ValueError("""
 The emission angle distribution must be specified!
@@ -195,58 +182,53 @@ def specular_velocity(vx_impact, vy_impact, Norm_x, Norm_y, v_impact_n):
 
 
 class _gen_energy_base(object):
-    def __init__(self, e_pe_sigma, e_pe_max, backend_context):
+    def __init__(self, e_pe_sigma, e_pe_max, context):
         self.e_pe_sigma = e_pe_sigma
         self.e_pe_max = e_pe_max
-        self.backend_context = backend_context
-        self.array_backend = backend_context.array_backend
-        self.random_backend = backend_context.random_backend
+        self.xp = context.nplike_lib
 
 
 class _lognormal(_gen_energy_base):
     def __call__(self, N_int_new_MP):
-        return self.random_backend.lognormal(self.e_pe_max, self.e_pe_sigma, N_int_new_MP)
+        return self.xp.random.lognormal(self.e_pe_max, self.e_pe_sigma, N_int_new_MP)
 
 
 class _gaussian(_gen_energy_base):
     def __call__(self, N_int_new_MP):
-        En_gen = self.random_backend.randn(N_int_new_MP) * self.e_pe_sigma + self.e_pe_max
+        En_gen = self.xp.random.randn(N_int_new_MP) * self.e_pe_sigma + self.e_pe_max
         flag_negat = (En_gen < 0.)
-        N_neg = self.backend_context.count_nonzero(flag_negat)
+        N_neg = int(self.xp.count_nonzero(flag_negat))
         while(N_neg > 0):
-            En_gen[flag_negat] = self.random_backend.randn(N_neg) * self.e_pe_sigma + self.e_pe_max  # in eV
+            En_gen[flag_negat] = self.xp.random.randn(N_neg) * self.e_pe_sigma + self.e_pe_max  # in eV
             flag_negat = (En_gen < 0.)
-            N_neg = self.backend_context.count_nonzero(flag_negat)
+            N_neg = int(self.xp.count_nonzero(flag_negat))
         return En_gen
 
 
 class _rect(_gen_energy_base):
     def __call__(self, N_int_new_MP):
-        return self.e_pe_max + (self.random_backend.rand(N_int_new_MP) - 0.5) * self.e_pe_sigma
+        return self.e_pe_max + (self.xp.random.rand(N_int_new_MP) - 0.5) * self.e_pe_sigma
 
 
 class _mono(_gen_energy_base):
     def __call__(self, N_int_new_MP):
-        return self.array_backend.ones(N_int_new_MP) * self.e_pe_max
+        return self.xp.ones(N_int_new_MP) * self.e_pe_max
 
 
 class _lorentz(_gen_energy_base):
-    def __init__(self, e_pe_sigma, e_pe_max, backend_context):
-        _gen_energy_base.__init__(self, e_pe_sigma, e_pe_max, backend_context)
+    def __init__(self, e_pe_sigma, e_pe_max, context):
+        _gen_energy_base.__init__(self, e_pe_sigma, e_pe_max, context)
         self.xx_min = stats.cauchy.cdf(0, e_pe_max, e_pe_sigma)
         self.xx_max = 1 # set this to something else if you want to cut
 
     def __call__(self, N_int_new_MP):
-        xx_rand = self.random_backend.rand(N_int_new_MP) * (self.xx_max - self.xx_min) + self.xx_min
-        if self.backend_context.use_gpu:
-            return self.e_pe_max + self.e_pe_sigma * self.array_backend.tan(self.array_backend.pi * (xx_rand - 0.5))
-        return stats.cauchy.ppf(xx_rand, self.e_pe_max, self.e_pe_sigma)
+        xx_rand = self.xp.random.rand(N_int_new_MP) * (self.xx_max - self.xx_min) + self.xx_min
+        return self.e_pe_max + self.e_pe_sigma * self.xp.tan(self.xp.pi * (xx_rand - 0.5))  # Cauchy inverse CDF
 
 # Interface
 
 
-def get_energy_distribution_func(energy_distribution, e_pe_sigma, e_pe_max, backend_context=None):
-    backend_context = _resolve_backend_context(backend_context)
+def get_energy_distribution_func(energy_distribution, e_pe_sigma, e_pe_max, context=xo.context_default):
 
     if energy_distribution == 'lognormal':
         get_energy = _lognormal
@@ -261,4 +243,4 @@ def get_energy_distribution_func(energy_distribution, e_pe_sigma, e_pe_max, back
     else:
         raise ValueError('Energy distribution %s is invalid!' % energy_distribution)
 
-    return get_energy(e_pe_sigma, e_pe_max, backend_context)
+    return get_energy(e_pe_sigma, e_pe_max, context)

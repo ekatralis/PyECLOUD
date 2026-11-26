@@ -7,10 +7,7 @@ import numpy as np
 from . import hist_for as histf
 from . import seg_impact as segi
 from scipy.constants import e as qe
-from .backend_context import build_backend_context, cp
-if cp is not None:
-    from . import cupy_hist as histcu
-    from . import seg_impact_cupy as segicu
+import xobjects as xo
 
 
 def _impact_kinematics_kernel(xp, vx_impact, vy_impact, vz_impact, Norm_x, Norm_y, mass):
@@ -35,7 +32,7 @@ class impact_management(object):
             lifetime_hist_max=None, flag_lifetime_hist=False,
             flag_seg=False, flag_En_hist_seg=False,
             cos_angle_width=0.05, flag_cos_angle_hist=True,
-            backend_context=None):
+            context=xo.context_default):
 
         print('Start impact man. init.')
 
@@ -51,9 +48,15 @@ class impact_management(object):
         self.En_hist_max = En_hist_max
         self.flag_seg = flag_seg
         self.flag_En_hist_seg = flag_En_hist_seg
-        self.backend_context = backend_context or build_backend_context(getattr(chamb, 'use_gpu', False))
-        self.use_gpu = self.backend_context.use_gpu
-        self.array_backend = self.backend_context.array_backend
+        self.context = context
+        if isinstance(context, xo.ContextCupy):
+            from . import cupy_hist, seg_impact_cupy
+            self._compute_hist = lambda x_mp, wei_mp, bias_x, Dx, hist: cupy_hist.compute_hist_rawkernel_notrans(
+                x_mp, wei_mp, float(bias_x), float(Dx), hist.size, hist)
+            self._update_seg_impact = seg_impact_cupy.update_seg_impact
+        else:
+            self._compute_hist = histf.compute_hist
+            self._update_seg_impact = segi.update_seg_impact
 
         xg_hist = np.arange(0, chamb.x_aper + 2. * Dx_hist, Dx_hist, float)
         xgr_hist = xg_hist[1:]
@@ -70,7 +73,7 @@ class impact_management(object):
         if flag_cos_angle_hist:
             self.cos_angle_width = cos_angle_width
             N_angles = int(1. / cos_angle_width) + 1
-            self.cos_angle_hist = self.array_backend.zeros(N_angles, float)
+            self.cos_angle_hist = context.zeros(N_angles, float)
             print('Saving cosine of angle of incident electrons.')
         else:
             print('Not saving cosine of angle of incident electrons.')
@@ -84,10 +87,10 @@ class impact_management(object):
         self.En_imp_last_step_eV = None
         self.En_emit_last_step_eV = None
 
-        self.nel_impact_hist_tot = self.array_backend.zeros(Nxg_hist, float)
-        self.nel_impact_hist_scrub = self.array_backend.zeros(Nxg_hist, float)
-        self.energ_eV_impact_hist = self.array_backend.zeros(Nxg_hist, float)
-        self.En_hist_line = self.array_backend.zeros(Nbin_En_hist, float)
+        self.nel_impact_hist_tot = context.zeros(Nxg_hist, float)
+        self.nel_impact_hist_scrub = context.zeros(Nxg_hist, float)
+        self.energ_eV_impact_hist = context.zeros(Nxg_hist, float)
+        self.En_hist_line = context.zeros(Nbin_En_hist, float)
 
         self.flag_lifetime_hist = flag_lifetime_hist
 
@@ -99,78 +102,54 @@ class impact_management(object):
             # hist. step
             self.Dt_lifetime_hist = self.lifetime_g_hist[1] - \
                 self.lifetime_g_hist[0]
-            self.lifetime_hist_line = self.array_backend.zeros(Nbin_lifetime_hist, float)
+            self.lifetime_hist_line = context.zeros(Nbin_lifetime_hist, float)
 
         if flag_seg:
-            self.nel_hist_impact_seg = self.array_backend.zeros(chamb.N_vert, float)
-            self.nel_hist_emit_seg = self.array_backend.zeros(chamb.N_vert, float)
-            self.energ_eV_impact_seg = self.array_backend.zeros(chamb.N_vert, float)
+            self.nel_hist_impact_seg = context.zeros(chamb.N_vert, float)
+            self.nel_hist_emit_seg = context.zeros(chamb.N_vert, float)
+            self.energ_eV_impact_seg = context.zeros(chamb.N_vert, float)
             if flag_En_hist_seg:
                 self.seg_En_hist_lines = [
-                    self.array_backend.zeros(Nbin_En_hist, float) for _ in range(chamb.N_vert)]
-
-        self._reset_zero = self.array_backend.array([0.])
+                    context.zeros(Nbin_En_hist, float) for _ in range(chamb.N_vert)]
 
         print('Done impact man. init.')
 
     def reset_impact_hist_tot(self):
-        self.nel_impact_hist_tot *= self._reset_zero
+        self.nel_impact_hist_tot *= 0.
 
     def reset_impact_hist_scrub(self):
-        self.nel_impact_hist_scrub *= self._reset_zero
+        self.nel_impact_hist_scrub *= 0.
 
     def reset_energ_eV_impact_hist(self):
-        self.energ_eV_impact_hist *= self._reset_zero
+        self.energ_eV_impact_hist *= 0.
 
     def reset_En_hist_line(self):
-        self.En_hist_line *= self._reset_zero
+        self.En_hist_line *= 0.
 
     def reset_seg_En_hist_lines(self):
         for ii in range(self.chamb.N_vert):
-            self.seg_En_hist_lines[ii] *= self._reset_zero
+            self.seg_En_hist_lines[ii] *= 0.
 
     def reset_hist_impact_seg(self):
         if self.flag_seg:
-            self.nel_hist_impact_seg *= self._reset_zero
+            self.nel_hist_impact_seg *= 0.
 
     def reset_hist_emit_seg(self):
         if self.flag_seg:
-            self.nel_hist_emit_seg *= self._reset_zero
+            self.nel_hist_emit_seg *= 0.
 
     def reset_energ_impact_seg(self):
         if self.flag_seg:
-            self.energ_eV_impact_seg *= self._reset_zero
+            self.energ_eV_impact_seg *= 0.
 
     def reset_cos_angle_hist(self):
-        self.cos_angle_hist *= self._reset_zero
+        self.cos_angle_hist *= 0
 
     def reset_lifetime_hist_line(self):
-        self.lifetime_hist_line *= self._reset_zero
+        self.lifetime_hist_line *= 0.
 
-    def _compute_hist(self, x_mp, wei_mp, bias_x, Dx, hist):
-        if self.use_gpu:
-            return histcu.compute_hist_rawkernel_notrans(
-                x_mp, wei_mp, float(bias_x), float(Dx), int(hist.size), hist)
-        else:
-            return histf.compute_hist(x_mp, wei_mp, bias_x, Dx, hist)
-
-    def _update_seg_impact(self, i_seg_mp, wei_mp, hist):
-        if self.use_gpu:
-            return segicu.update_seg_impact(i_seg_mp, wei_mp, hist)
-        else:
-            return segi.update_seg_impact(i_seg_mp, wei_mp, hist)
-
-    def _count_nonzero(self, mask):
-        return int(self.array_backend.count_nonzero(mask))
-
-    def _to_numpy(self, values):
-        return self.backend_context.to_numpy(values)
     def backtrack_and_second_emiss(self, old_pos, MP_e, tt_curr=None):
-        use_gpu = self.use_gpu
-        xp = self.array_backend
-
-        if getattr(MP_e, "use_gpu", False) != use_gpu:
-            raise ValueError('impact_management and MP_system disagree on use_gpu.')
+        xp = self.context.nplike_lib
 
         self.Nel_impact_last_step = 0.
         self.Nel_emit_last_step = 0.
@@ -244,7 +223,7 @@ class impact_management(object):
 
                     lifetime_impact = tt_curr - t_last_impact
                     mask_alive = t_last_impact > 0
-                    if self._count_nonzero(mask_alive) > 0:
+                    if xp.count_nonzero(mask_alive) > 0:
                         self._compute_hist(lifetime_impact[mask_alive],
                                            nel_impact[mask_alive],
                                            0., Dt_lifetime_hist, self.lifetime_hist_line)
@@ -252,7 +231,7 @@ class impact_management(object):
                     MP_e.t_last_impact[idx] = tt_curr
 
                 # compute impact velocities, energy and angle
-                E_impact_eV, v_impact_n, costheta_impact = self.backend_context.fuse(_impact_kinematics_kernel)(
+                E_impact_eV, v_impact_n, costheta_impact = self.context.fuse(_impact_kinematics_kernel)(
                     vx_impact, vy_impact, vz_impact, Norm_x, Norm_y, MP_e.mass)
 
                 # electron histogram
@@ -277,7 +256,7 @@ class impact_management(object):
                     if self.flag_En_hist_seg:
                         for iseg in range(self.chamb.N_vert):
                             mask_this_seg = i_found == iseg
-                            if self._count_nonzero(mask_this_seg) > 0:
+                            if xp.count_nonzero(mask_this_seg) > 0:
                                 self._compute_hist(xp.minimum(E_impact_eV[mask_this_seg], En_hist_max), nel_impact[mask_this_seg], 0., DEn_hist,
                                                    self.seg_En_hist_lines[iseg])
 
@@ -311,7 +290,7 @@ class impact_management(object):
                 nel_mp[idx] = nel_replace
 
                 # subtract replaced macroparticles
-                E_replace_eV = self.backend_context.fuse(_kinetic_energy_eV_kernel)(
+                E_replace_eV = self.context.fuse(_kinetic_energy_eV_kernel)(
                     vx_replace, vy_replace, vz_replace, MP_e.mass)
 
                 self.En_emit_last_step_eV = xp.sum(E_replace_eV * nel_replace)
@@ -331,7 +310,7 @@ class impact_management(object):
                                      vx_new_MPs, vy_new_MPs, vz_new_MPs, tt_curr)
 
                     # subtract new macroparticles
-                    E_new_MPs_eV = self.backend_context.fuse(_kinetic_energy_eV_kernel)(
+                    E_new_MPs_eV = self.context.fuse(_kinetic_energy_eV_kernel)(
                         vx_new_MPs, vy_new_MPs, vz_new_MPs, MP_e.mass)
 
                     self._compute_hist(x_new_MPs, -nel_new_MPs * E_new_MPs_eV,
@@ -348,7 +327,7 @@ class impact_management(object):
         return MP_e
 
     def extract_sey_curves(self, n_rep, E_impact_eV_test, cos_theta_test, charge, mass):
-        xp = self.array_backend
+        xp = self.context.nplike_lib
 
         deltas = {}
         for etype in list(self.sey_mod.event_types.keys()):
@@ -391,8 +370,7 @@ class impact_management(object):
                     thisdelta = deltas[etype_name]
                     emitted = nel_emit_tot_events[event_type == etype]
                     thisdelta[i_ct, i_ene] = (
-                        self.backend_context.sum_to_float(emitted)
-                        / self.backend_context.sum_to_float(nel_impact)
+                        float(xp.sum(emitted)) / float(xp.sum(nel_impact))
                     )
                     deltas[etype_name] = thisdelta
 
@@ -402,7 +380,7 @@ class impact_management(object):
 
     def extract_energy_distributions(self, n_rep, E_impact_eV_test, cos_theta_test, mass, Nbin_extract_ene, factor_ene_dist_max):
         """Extract energy distributions for secondary electrons."""
-        xp = self.array_backend
+        xp = self.context.nplike_lib
         emit_ene_g_hist = np.linspace(
             0., E_impact_eV_test * factor_ene_dist_max, Nbin_extract_ene)
         Dextract_ene = emit_ene_g_hist[1] - emit_ene_g_hist[0]
@@ -449,9 +427,9 @@ class impact_management(object):
                 vx_new_MPs**2 + vy_new_MPs**2 + vz_new_MPs**2)
             E_new_MPs_eV = 0.5 * mass / qe * v_new_MPs_mod * v_new_MPs_mod
 
-            E_all_MPs_eV = self._to_numpy(xp.concatenate([E_replace_eV, E_new_MPs_eV]))
+            E_all_MPs_eV = self.context.nparray_from_context_array(xp.concatenate([E_replace_eV, E_new_MPs_eV]))
 
-            extended_event_type = self._to_numpy(event_info['extended_event_type'])
+            extended_event_type = self.context.nparray_from_context_array(event_info['extended_event_type'])
             for etype in list(self.sey_mod.event_types.keys()):
                 etype_name = self.sey_mod.event_types[etype]
                 extract_type = extract_ene_hist[etype_name]

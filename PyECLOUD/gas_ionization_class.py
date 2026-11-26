@@ -5,19 +5,16 @@
 
 import numpy as np
 from scipy.constants import c, k, e
-from .backend_context import build_backend_context
+import xobjects as xo
 
 
 class residual_gas_ionization:
 
     def __init__(self, unif_frac, P_nTorr, sigma_ion_MBarn, Temp_K, chamb, E_init_ion,
-                 flag_lifetime_hist = False, backend_context=None, use_gpu=False):
+                 flag_lifetime_hist = False, context=xo.context_default):
 
         print('Start res. gas ioniz. init.')
-        self.backend_context = backend_context or build_backend_context(use_gpu)
-        self.use_gpu = self.backend_context.use_gpu
-        self.array_backend = self.backend_context.array_backend
-        self.random_backend = self.backend_context.random_backend
+        self.context = context
         self.unif_frac = unif_frac
         self.P_nTorr = P_nTorr
         self.sigma_ion_MBarn = sigma_ion_MBarn
@@ -37,7 +34,7 @@ class residual_gas_ionization:
     #@profile
     def generate(self, MP_e, lambda_t, Dt, sigmax, sigmay, x_beam_pos=0., y_beam_pos=0.):
 
-        xp = self.array_backend
+        xp = self.context.nplike_lib
         mass = MP_e.mass
 
         v0 = -xp.sqrt(2. * (self.E_init_ion / 3.) * e / mass)
@@ -53,31 +50,31 @@ class residual_gas_ionization:
         N_new_MP = DNel / MP_e.nel_mp_ref
         Nint_new_MP = int(np.floor(N_new_MP))
         rest = N_new_MP - Nint_new_MP
-        Nint_new_MP = int(Nint_new_MP) + int(self.random_backend.rand() < rest)
+        Nint_new_MP = int(Nint_new_MP) + int(xp.random.rand() < rest)
 
         if Nint_new_MP > 0:
-            unif_flag = (self.random_backend.rand(Nint_new_MP) < self.unif_frac)
+            unif_flag = (xp.random.rand(Nint_new_MP) < self.unif_frac)
             gauss_flag = ~(unif_flag)
 
-            x_temp = gauss_flag * (sigmax * self.random_backend.randn(Nint_new_MP) + x_beam_pos) + self.chamb.x_aper * unif_flag * (2. * (self.random_backend.rand(Nint_new_MP) - 0.5))
-            y_temp = gauss_flag * (sigmay * self.random_backend.randn(Nint_new_MP) + y_beam_pos) + self.chamb.y_aper * unif_flag * (2. * (self.random_backend.rand(Nint_new_MP) - 0.5))
+            x_temp = gauss_flag * (sigmax * xp.random.randn(Nint_new_MP) + x_beam_pos) + self.chamb.x_aper * unif_flag * (2. * (xp.random.rand(Nint_new_MP) - 0.5))
+            y_temp = gauss_flag * (sigmay * xp.random.randn(Nint_new_MP) + y_beam_pos) + self.chamb.y_aper * unif_flag * (2. * (xp.random.rand(Nint_new_MP) - 0.5))
 
             flag_np = self.chamb.is_outside(x_temp, y_temp) # (((x_temp/x_aper)**2 + (y_temp/y_aper)**2)>=1)
-            Nout = int(self.backend_context.count_nonzero(flag_np))
+            Nout = int(xp.count_nonzero(flag_np))
             while(Nout > 0):
                 unif_flag1 = unif_flag[flag_np]
                 gauss_flag1 = ~(unif_flag1)
-                x_temp[flag_np] = gauss_flag1 * (sigmax * self.random_backend.randn(Nout) + x_beam_pos) + self.chamb.x_aper * unif_flag1 * (2 * (self.random_backend.rand(Nout) - 0.5))
-                y_temp[flag_np] = gauss_flag1 * (sigmay * self.random_backend.randn(Nout) + y_beam_pos) + self.chamb.y_aper * unif_flag1 * (2 * (self.random_backend.rand(Nout) - 0.5))
+                x_temp[flag_np] = gauss_flag1 * (sigmax * xp.random.randn(Nout) + x_beam_pos) + self.chamb.x_aper * unif_flag1 * (2 * (xp.random.rand(Nout) - 0.5))
+                y_temp[flag_np] = gauss_flag1 * (sigmay * xp.random.randn(Nout) + y_beam_pos) + self.chamb.y_aper * unif_flag1 * (2 * (xp.random.rand(Nout) - 0.5))
                 flag_np = self.chamb.is_outside(x_temp, y_temp)  # (((x_temp/x_aper)**2 + (y_temp/y_aper)**2)>=1)
-                Nout = int(self.backend_context.count_nonzero(flag_np))
+                Nout = int(xp.count_nonzero(flag_np))
 
             MP_e.x_mp[ MP_e.N_mp: MP_e.N_mp + Nint_new_MP] = x_temp # Be careful to the indexing when translating to python
             MP_e.y_mp[ MP_e.N_mp: MP_e.N_mp + Nint_new_MP] = y_temp
             MP_e.z_mp[ MP_e.N_mp: MP_e.N_mp + Nint_new_MP] = 0. # randn(Nint_new_MP,1)
-            MP_e.vx_mp[ MP_e.N_mp: MP_e.N_mp + Nint_new_MP] = v0 * (self.random_backend.rand() - 0.5) # if you note a towards down polarization look here
-            MP_e.vy_mp[ MP_e.N_mp: MP_e.N_mp + Nint_new_MP] = v0 * (self.random_backend.rand() - 0.5)
-            MP_e.vz_mp[ MP_e.N_mp: MP_e.N_mp + Nint_new_MP] = v0 * (self.random_backend.rand() - 0.5)
+            MP_e.vx_mp[ MP_e.N_mp: MP_e.N_mp + Nint_new_MP] = v0 * (xp.random.rand() - 0.5) # if you note a towards down polarization look here
+            MP_e.vy_mp[ MP_e.N_mp: MP_e.N_mp + Nint_new_MP] = v0 * (xp.random.rand() - 0.5)
+            MP_e.vz_mp[ MP_e.N_mp: MP_e.N_mp + Nint_new_MP] = v0 * (xp.random.rand() - 0.5)
             MP_e.nel_mp[ MP_e.N_mp: MP_e.N_mp + Nint_new_MP] = MP_e.nel_mp_ref
         
             if self.flag_lifetime_hist:

@@ -4,8 +4,8 @@
 # ########################################### #
 
 import numpy as np
+import xobjects as xo
 from . import electron_emission as ee
-from .backend_context import build_backend_context
 
 
 def _yield_kernel(xp, E, costheta, Emax, del_max, R0, E0, s, costheta_delta_scale, costheta_Emax_shift):
@@ -25,11 +25,9 @@ def _yield_kernel(xp, E, costheta, Emax, del_max, R0, E0, s, costheta_delta_scal
     return delta, ref_frac
 
 
-def yield_fun2(E, costheta, Emax, del_max, R0, E0, s, backend_context=None,
-               flag_costheta_delta_scale=True, flag_costheta_Emax_shift=True):
-    if backend_context is None:
-        backend_context = build_backend_context(False)
-    return backend_context.fuse(_yield_kernel)(
+def yield_fun2(E, costheta, Emax, del_max, R0, E0, s, flag_costheta_delta_scale=True,
+               flag_costheta_Emax_shift=True, context=xo.context_default):
+    return context.fuse(_yield_kernel)(
         E, costheta, Emax, del_max, R0, E0, s,
         float(flag_costheta_delta_scale), float(flag_costheta_Emax_shift))
 
@@ -57,12 +55,9 @@ class SEY_model_ECLOUD(object):
         E_th=None, sigmafit=None, mufit=None,
         switch_no_increase_energy=0, thresh_low_energy=None, secondary_angle_distribution=None,
         E0=150., s=1.35, flag_costheta_delta_scale=True, flag_costheta_Emax_shift=True,
-        use_gpu=False, backend_context=None
+        context=xo.context_default
     ):
-        self.backend_context = backend_context or build_backend_context(use_gpu)
-        self.use_gpu = self.backend_context.use_gpu
-        self.array_backend = self.backend_context.array_backend
-        self.random_backend = self.backend_context.random_backend
+        self.context = context
 
         self.E_th = E_th
         self.sigmafit = sigmafit
@@ -74,7 +69,7 @@ class SEY_model_ECLOUD(object):
         if secondary_angle_distribution is not None:
             from . import electron_emission
             self.angle_dist_func = electron_emission.get_angle_dist_func(
-                secondary_angle_distribution, self.backend_context)
+                secondary_angle_distribution, context)
         else:
             self.angle_dist_func = None
 
@@ -94,9 +89,9 @@ class SEY_model_ECLOUD(object):
     def SEY_process(self, nel_impact, E_impact_eV, costheta_impact, i_impact):
         yiel, ref_frac = yield_fun2(
             E_impact_eV, costheta_impact, self.Emax, self.del_max, self.R0, E0=self.E0, s=self.s,
-            backend_context=self.backend_context,
-            flag_costheta_delta_scale=self.flag_costheta_delta_scale, flag_costheta_Emax_shift=self.flag_costheta_Emax_shift)
-        flag_elast = (self.random_backend.rand(len(ref_frac)) < ref_frac)
+            flag_costheta_delta_scale=self.flag_costheta_delta_scale, flag_costheta_Emax_shift=self.flag_costheta_Emax_shift,
+            context=self.context)
+        flag_elast = (self.context.nplike_lib.random.rand(len(ref_frac)) < ref_frac)
         flag_truesec = ~(flag_elast)
         nel_emit = nel_impact * yiel
 
@@ -105,7 +100,7 @@ class SEY_model_ECLOUD(object):
     def impacts_on_surface(self, mass, nel_impact, x_impact, y_impact, z_impact,
                            vx_impact, vy_impact, vz_impact, Norm_x, Norm_y, i_found,
                            v_impact_n, E_impact_eV, costheta_impact, nel_mp_th, flag_seg):
-        xp = self.array_backend
+        xp = self.context.nplike_lib
         N_impact = len(nel_impact)
 
         nel_emit_tot_events, flag_elast, flag_truesec = self.SEY_process(nel_impact, E_impact_eV, costheta_impact, i_found)
@@ -115,14 +110,16 @@ class SEY_model_ECLOUD(object):
         En_truesec_eV = ee.sec_energy_hilleret_model2(
             self.switch_no_increase_energy, N_impact, self.sigmafit, self.mufit,
             self.E_th, E_impact_eV, self.thresh_low_energy,
-            backend_context=self.backend_context)
+            context=self.context)
         vx_truesec, vy_truesec, vz_truesec = self.angle_dist_func(N_impact, En_truesec_eV, Norm_x, Norm_y, mass)
 
-        vx_replace, vy_replace, vz_replace, n_add, nel_replace = self.backend_context.fuse(_emission_kernel)(
+        vx_replace, vy_replace, vz_replace, n_add, nel_replace = self.context.fuse(_emission_kernel)(
             flag_elast, vx_impact, vy_impact, vz_impact, Norm_x, Norm_y, v_impact_n,
             vx_truesec, vy_truesec, vz_truesec, nel_emit_tot_events, nel_mp_th)
 
-        i_add = self.backend_context.repeat(xp.arange(N_impact), n_add.astype(int))
+        # Index of the impact generating each additional MP: impact i repeated n_add[i] times
+        n_add = n_add.astype(int)
+        i_add = xp.searchsorted(xp.cumsum(n_add), xp.arange(int(n_add.sum())), side='right')
         n_add_total = len(i_add)
         if n_add_total > 0:
             nel_new_MPs = nel_replace[i_add]
@@ -132,7 +129,7 @@ class SEY_model_ECLOUD(object):
             En_truesec_eV_add = ee.sec_energy_hilleret_model2(
                 self.switch_no_increase_energy, n_add_total, self.sigmafit, self.mufit,
                 self.E_th, E_impact_eV[i_add], self.thresh_low_energy,
-                backend_context=self.backend_context)
+                context=self.context)
             vx_new_MPs, vy_new_MPs, vz_new_MPs = self.angle_dist_func(
                 n_add_total, En_truesec_eV_add, Norm_x[i_add], Norm_y[i_add], mass)
             i_seg_new_MPs = i_found[i_add] if flag_seg else None

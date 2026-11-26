@@ -8,19 +8,9 @@
 import scipy.io as sio
 import numpy as np
 import numpy.random as random
+import xobjects as xo
 
 from . import geom_impact_poly_cython as gipc
-import time
-
-from .backend_context import cp
-if cp is not None:
-    from . import geom_impact_poly_cupy as gipcu
-
-def force_numpy(arr):
-    if hasattr(arr, 'get'):
-        return arr.get()
-    else:
-        return arr
 
 class PyECLOUD_ChamberException(ValueError):
     pass
@@ -31,7 +21,7 @@ class polyg_cham_geom_object(object):
     chamb_type = 'polyg'
 
     def __init__(self, filename_chm, flag_non_unif_sey, flag_verbose_file=False, flag_verbose_stdout=False,
-                 flag_assume_convex=True, use_gpu=False):
+                 flag_assume_convex=True, context=xo.context_default):
 
         print('Polygonal chamber - cython implementation')
 
@@ -107,15 +97,19 @@ class polyg_cham_geom_object(object):
         self.flag_verbose_file = flag_verbose_file
 
         self.flag_assume_convex = flag_assume_convex
-        self.use_gpu = bool(use_gpu)
-        self.array_backend = np
 
         if self.flag_verbose_file:
             fbckt = open('bcktr_errors.txt', 'w')
             fbckt.write('kind,x_in,y_in,x_out, y_out\n')
             fbckt.close()
 
-        impl = gipcu if self.use_gpu else gipc
+        self.context = context
+        if isinstance(context, xo.ContextCupy):
+            from . import geom_impact_poly_cupy as impl
+        else:
+            impl = gipc
+        self.impact_point_and_normal_impl = impl.impact_point_and_normal
+
         if self.flag_assume_convex:
             if not(self.is_convex()):
                 raise PyECLOUD_ChamberException(
@@ -126,54 +120,43 @@ class polyg_cham_geom_object(object):
             self.is_outside_impl = impl.is_outside_nonconvex
             print('No assumption on the convexity of the polygon')
 
-        if self.use_gpu:
-            self.array_backend = cp
-            self.Vx = cp.asarray(self.Vx)
-            self.Vy = cp.asarray(self.Vy)
-            self.Nx = cp.asarray(self.Nx)
-            self.Ny = cp.asarray(self.Ny)
-            self.L_edg = cp.asarray(self.L_edg)
-            if flag_non_unif_sey == 1:
-                self.del_max_segments = cp.asarray(self.del_max_segments)
-                self.R0_segments = cp.asarray(self.R0_segments)
-                self.Emax_segments = cp.asarray(self.Emax_segments)
-                if hasattr(self, 'flag_charging'):
-                    self.flag_charging = cp.asarray(self.flag_charging)
-                    self.Q_max_segments = cp.asarray(self.Q_max_segments)
-                    self.EQ_segments = cp.asarray(self.EQ_segments)
-                    self.tau_segments = cp.asarray(self.tau_segments)
+        self.Vx, self.Vy, self.Nx, self.Ny, self.L_edg = (
+            context.nparray_to_context_array(a) for a in (self.Vx, self.Vy, self.Nx, self.Ny, self.L_edg))
+
     def is_outside(self, x_mp, y_mp):
         return self.is_outside_impl(x_mp, y_mp, self.Vx, self.Vy, self.cx, self.cy, self.N_edg)
-    # @profile
-    def impact_point_and_normal(self, x_in, y_in, z_in, x_out, y_out, z_out, resc_fac=0.99, flag_robust=True, force_cpu=False):
 
+    def _report_backtrack_errors(self, kind, description, x_in_error, y_in_error, x_out_error, y_out_error):
+        if not (self.flag_verbose_stdout or self.flag_verbose_file):
+            return
+        lines = ['%.10e,%.10e,%.10e,%.10e' % err for err in zip(*(
+            self.context.nparray_from_context_array(a) for a in (x_in_error, y_in_error, x_out_error, y_out_error)))]
+
+        if self.flag_verbose_stdout:
+            print('Reporting backtrack error of kind %d: %s' % (kind, description))
+            print('x_in, y_in, x_out, y_out')
+            for lcurr in lines:
+                print(lcurr)
+            print('End reporting backtrack error of kind %d' % kind)
+
+        if self.flag_verbose_file:
+            with open('bcktr_errors.txt', 'a') as fbckt:
+                for lcurr in lines:
+                    fbckt.write('%d,' % kind + lcurr + '\n')
+
+    #@profile
+    def impact_point_and_normal(self, x_in, y_in, z_in, x_out, y_out, z_out, resc_fac=0.99, flag_robust=True):
+
+        xp = self.context.nplike_lib
         N_impacts = len(x_in)
         self.N_mp_impact = self.N_mp_impact + N_impacts
 
-        use_gpu = self.use_gpu and not force_cpu
-        xp = cp if use_gpu else np
+        x_int, y_int, z_int, Nx_int, Ny_int, i_found = self.impact_point_and_normal_impl(x_in, y_in, z_in, x_out, y_out, z_out,
+                                                                                         self.Vx, self.Vy, self.Nx, self.Ny, self.N_edg, resc_fac)
 
-        # start_time = time.time()
-        if use_gpu:
-            x_int, y_int, z_int, Nx_int, Ny_int, i_found = gipcu.impact_point_and_normal(
-                x_in, y_in, z_in, x_out, y_out, z_out,
-                self.Vx, self.Vy, self.Nx, self.Ny, self.N_edg, resc_fac)
-            # cp.cuda.get_current_stream().synchronize()
-        else:
-            if not force_cpu:
-                x_int, y_int, z_int, Nx_int, Ny_int, i_found = gipc.impact_point_and_normal(
-                    x_in, y_in, z_in, x_out, y_out, z_out,
-                    self.Vx, self.Vy, self.Nx, self.Ny, self.N_edg, resc_fac)
-            else:
-                x_int, y_int, z_int, Nx_int, Ny_int, i_found = gipc.impact_point_and_normal(
-                    x_in, y_in, z_in, x_out, y_out, z_out,
-                    force_numpy(self.Vx), force_numpy(self.Vy), force_numpy(self.Nx), force_numpy(self.Ny), force_numpy(self.N_edg), resc_fac)
-        # end_time = time.time()
-        # print('Time for impact point and normal calculation: %.3f ms' % ((end_time - start_time) * 1000))
         mask_found = i_found >= 0
-        n_found = int(xp.count_nonzero(mask_found))
 
-        if n_found < N_impacts:
+        if xp.count_nonzero(mask_found) < N_impacts:
             mask_not_found = ~mask_found
 
             x_int[mask_not_found] = x_in[mask_not_found]
@@ -196,36 +179,9 @@ class polyg_cham_geom_object(object):
             Nx_int[mask_not_found] = Nx_corr
             Ny_int[mask_not_found] = Ny_corr
 
-            x_in_error = x_in[mask_not_found]
-            y_in_error = y_in[mask_not_found]
-            x_out_error = x_out[mask_not_found]
-            y_out_error = y_out[mask_not_found]
-            N_errors = len(x_in_error)
-            self.N_mp_corrected = self.N_mp_corrected + N_errors
-
-            if self.flag_verbose_stdout:
-                if use_gpu:
-                    x_in_error = cp.asnumpy(x_in_error)
-                    y_in_error = cp.asnumpy(y_in_error)
-                    x_out_error = cp.asnumpy(x_out_error)
-                    y_out_error = cp.asnumpy(y_out_error)
-                print('Reporting backtrack error of kind 1: no impact found')
-                print('x_in, y_in, x_out, y_out')
-                for i_err in range(N_errors):
-                    lcurr = '%.10e,%.10e,%.10e,%.10e' % (x_in_error[i_err], y_in_error[i_err], x_out_error[i_err], y_out_error[i_err])
-                    print(lcurr)
-                print('End reporting backtrack error of kind 1')
-
-            if self.flag_verbose_file:
-                if use_gpu:
-                    x_in_error = cp.asnumpy(x_in_error)
-                    y_in_error = cp.asnumpy(y_in_error)
-                    x_out_error = cp.asnumpy(x_out_error)
-                    y_out_error = cp.asnumpy(y_out_error)
-                with open('bcktr_errors.txt', 'a') as fbckt:
-                    for i_err in range(N_errors):
-                        lcurr = '%.10e,%.10e,%.10e,%.10e' % (x_in_error[i_err], y_in_error[i_err], x_out_error[i_err], y_out_error[i_err])
-                        fbckt.write('1,' + lcurr + '\n')
+            self.N_mp_corrected = self.N_mp_corrected + len(Nx_corr)
+            self._report_backtrack_errors(1, 'no impact found', x_in[mask_not_found], y_in[mask_not_found],
+                                          x_out[mask_not_found], y_out[mask_not_found])
 
         if flag_robust:
             flag_impact = self.is_outside(x_int, y_int)
@@ -234,73 +190,14 @@ class polyg_cham_geom_object(object):
                 self.N_mp_corrected = self.N_mp_corrected + n_outside
                 x_int[flag_impact] = x_in[flag_impact]
                 y_int[flag_impact] = y_in[flag_impact]
-                x_in_error = x_in[flag_impact]
-                y_in_error = y_in[flag_impact]
-                x_out_error = x_out[flag_impact]
-                y_out_error = y_out[flag_impact]
-                N_errors = len(x_in_error)
-
-                if self.flag_verbose_stdout:
-                    if use_gpu:
-                        x_in_error = cp.asnumpy(x_in_error)
-                        y_in_error = cp.asnumpy(y_in_error)
-                        x_out_error = cp.asnumpy(x_out_error)
-                        y_out_error = cp.asnumpy(y_out_error)
-                    print('Reporting backtrack error of kind 2: outside after backtracking')
-                    print('x_in, y_in, x_out, y_out')
-                    for i_err in range(N_errors):
-                        lcurr = '%.10e,%.10e,%.10e,%.10e' % (x_in_error[i_err], y_in_error[i_err], x_out_error[i_err], y_out_error[i_err])
-                        print(lcurr)
-                    print('End reporting backtrack error of kind 2')
-
-                if self.flag_verbose_file:
-                    if use_gpu:
-                        x_in_error = cp.asnumpy(x_in_error)
-                        y_in_error = cp.asnumpy(y_in_error)
-                        x_out_error = cp.asnumpy(x_out_error)
-                        y_out_error = cp.asnumpy(y_out_error)
-                    with open('bcktr_errors.txt', 'a') as fbckt:
-                        for i_err in range(N_errors):
-                            lcurr = '%.10e,%.10e,%.10e,%.10e' % (x_in_error[i_err], y_in_error[i_err], x_out_error[i_err], y_out_error[i_err])
-                            fbckt.write('2,' + lcurr + '\n')
+                self._report_backtrack_errors(2, 'outside after backtracking', x_in[flag_impact], y_in[flag_impact],
+                                              x_out[flag_impact], y_out[flag_impact])
 
                 # Check that the corrections did not leave particles outside
                 flag_impact = self.is_outside(x_int, y_int)
-                n_outside = int(xp.count_nonzero(flag_impact))
-                if n_outside > 0:
-                    if self.flag_verbose_stdout:
-                        print('Reporting backtrack error of kind 3: outside after correction')
-                        print('x_in, y_in, x_out, y_out')
-                    x_in_error = x_in[flag_impact]
-                    y_in_error = y_in[flag_impact]
-                    x_out_error = x_out[flag_impact]
-                    y_out_error = y_out[flag_impact]
-                    N_errors = len(x_in_error)
-
-                    if self.flag_verbose_stdout:
-                        if use_gpu:
-                            x_in_error = cp.asnumpy(x_in_error)
-                            y_in_error = cp.asnumpy(y_in_error)
-                            x_out_error = cp.asnumpy(x_out_error)
-                            y_out_error = cp.asnumpy(y_out_error)
-                        print('Reporting backtrack error of kind 3: outside after correction')
-                        print('x_in, y_in, x_out, y_out')
-                        for i_err in range(N_errors):
-                            lcurr = '%.10e,%.10e,%.10e,%.10e' % (x_in_error[i_err], y_in_error[i_err], x_out_error[i_err], y_out_error[i_err])
-                            print(lcurr)
-                        print('End reporting backtrack error of kind 3')
-
-                    if self.flag_verbose_file:
-                        if use_gpu:
-                            x_in_error = cp.asnumpy(x_in_error)
-                            y_in_error = cp.asnumpy(y_in_error)
-                            x_out_error = cp.asnumpy(x_out_error)
-                            y_out_error = cp.asnumpy(y_out_error)
-                        with open('bcktr_errors.txt', 'a') as fbckt:
-                            for i_err in range(N_errors):
-                                lcurr = '%.10e,%.10e,%.10e,%.10e' % (x_in_error[i_err], y_in_error[i_err], x_out_error[i_err], y_out_error[i_err])
-                                fbckt.write('3,' + lcurr + '\n')
-
+                if xp.any(flag_impact):
+                    self._report_backtrack_errors(3, 'outside after correction', x_in[flag_impact], y_in[flag_impact],
+                                                  x_out[flag_impact], y_out[flag_impact])
                     raise PyECLOUD_ChamberException('Outside after backtracking!!!!')
 
         return x_int, y_int, z_int, Nx_int, Ny_int, i_found

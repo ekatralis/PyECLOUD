@@ -6,6 +6,7 @@
 
 import scipy.io as sio
 import numpy as np
+import xobjects as xo
 import os
 from ._git import get_git_info
 from ._version import __version__
@@ -20,11 +21,6 @@ try:
 except ImportError:
     # No cPickle in python3
     import pickle
-
-
-def _to_host(a):
-    # Output is always stored on the host, also when running on GPU
-    return a.get() if hasattr(a, '__cuda_array_interface__') else a
 
 
 class pyecloud_saver:
@@ -74,6 +70,9 @@ class pyecloud_saver:
                         ):
         print('Start pyecloud_saver observation')
 
+        # Output is always stored on the host, also when running on GPU
+        self._to_host = MP_e.context.nparray_from_context_array
+
         self.filen_main_outp = filen_main_outp
 
         self.save_only = save_only
@@ -120,7 +119,7 @@ class pyecloud_saver:
         # Init checkpoint saving
         self._checkpoint_init(checkpoint_DT, checkpoint_folder)
 
-        if MP_e.backend_context.use_gpu and (self.flag_save_simulation_state or self.flag_save_checkpoint):
+        if isinstance(MP_e.context, xo.ContextCupy) and (self.flag_save_simulation_state or self.flag_save_checkpoint):
             raise NotImplementedError('Saving the simulation state is not yet supported in GPU mode.')
 
         # Copying main output to safety
@@ -326,13 +325,13 @@ class pyecloud_saver:
         #update histograms
         self.nel_hist_line = 0.0 * self.nel_hist_line
         if MP_e.N_mp > 0:
-            x_mp = _to_host(MP_e.x_mp[0:MP_e.N_mp])
-            nel_mp = _to_host(MP_e.nel_mp[0:MP_e.N_mp])
+            x_mp = self._to_host(MP_e.x_mp[0:MP_e.N_mp])
+            nel_mp = self._to_host(MP_e.nel_mp[0:MP_e.N_mp])
             histf.compute_hist(x_mp, nel_mp, impact_man.bias_x_hist, impact_man.Dx_hist, self.nel_hist_line)
 
             # detailed histogram
             if self.flag_hist_det:
-                y_mp = _to_host(MP_e.y_mp[0:MP_e.N_mp])
+                y_mp = self._to_host(MP_e.y_mp[0:MP_e.N_mp])
                 mask_det_hist_x = np.logical_and(x_mp > self.x_min_hist_det, x_mp < self.x_max_hist_det)
                 mask_det_hist_y = np.logical_and(y_mp > self.y_min_hist_det, y_mp < self.y_max_hist_det)
                 mask_det_hist = np.logical_and(mask_det_hist_x, mask_det_hist_y)
@@ -345,11 +344,11 @@ class pyecloud_saver:
 
         self.nel_hist.append(self.nel_hist_line.copy())
         self.t_hist.append(beamtim.tt_curr)
-        self.nel_impact_hist_tot.append(_to_host(impact_man.nel_impact_hist_tot).copy())
+        self.nel_impact_hist_tot.append(self._to_host(impact_man.nel_impact_hist_tot).copy())
         impact_man.reset_impact_hist_tot()
-        self.nel_impact_hist_scrub.append(_to_host(impact_man.nel_impact_hist_scrub).copy())
+        self.nel_impact_hist_scrub.append(self._to_host(impact_man.nel_impact_hist_scrub).copy())
         impact_man.reset_impact_hist_scrub()
-        self.energ_eV_impact_hist.append(_to_host(impact_man.energ_eV_impact_hist).copy())
+        self.energ_eV_impact_hist.append(self._to_host(impact_man.energ_eV_impact_hist).copy())
         impact_man.reset_energ_eV_impact_hist()
 
         self.N_mp_impact_pass.append(impact_man.chamb.N_mp_impact)
@@ -358,15 +357,15 @@ class pyecloud_saver:
         self.N_mp_ref_pass.append(float(MP_e.nel_mp_ref))
 
         if impact_man.flag_seg:
-            self.nel_hist_impact_seg.append(_to_host(impact_man.nel_hist_impact_seg).copy())
+            self.nel_hist_impact_seg.append(self._to_host(impact_man.nel_hist_impact_seg).copy())
             impact_man.reset_hist_impact_seg()
 
         if impact_man.flag_seg:
-            self.nel_hist_emit_seg.append(_to_host(impact_man.nel_hist_emit_seg).copy())
+            self.nel_hist_emit_seg.append(self._to_host(impact_man.nel_hist_emit_seg).copy())
             impact_man.reset_hist_emit_seg()
 
         if impact_man.flag_seg:
-            self.energ_eV_impact_seg.append(_to_host(impact_man.energ_eV_impact_seg).copy())
+            self.energ_eV_impact_seg.append(self._to_host(impact_man.energ_eV_impact_seg).copy())
             impact_man.reset_energ_impact_seg()
 
         if self.flag_hist_det:
@@ -779,7 +778,7 @@ class pyecloud_saver:
 
             # Reductions are computed where the macroparticles live and
             # moved to the host with a single transfer
-            xp = MP_e.backend_context.array_backend
+            xp = MP_e.context.nplike_lib
             N_mp = MP_e.N_mp
             x_mp, y_mp, nel_mp = MP_e.x_mp[0:N_mp], MP_e.y_mp[0:N_mp], MP_e.nel_mp[0:N_mp]
             vx_mp, vy_mp, vz_mp = MP_e.vx_mp[0:N_mp], MP_e.vy_mp[0:N_mp], MP_e.vz_mp[0:N_mp]
@@ -795,7 +794,7 @@ class pyecloud_saver:
                                for ii in range(self.N_el_dens_probes)]
             (self.Nel_imp_time[self.i_last_save], self.Nel_emit_time[self.i_last_save],
              self.En_imp_eV_time[self.i_last_save], self.En_emit_eV_time[self.i_last_save],
-             Nel_tot, En_kin_eV, nel_center, *nel_probes) = _to_host(xp.stack(reductions))
+             Nel_tot, En_kin_eV, nel_center, *nel_probes) = self._to_host(xp.stack(reductions))
 
             self.Nel_impact_last_step_group = 0
             self.Nel_emit_last_step_group = 0
@@ -885,7 +884,7 @@ class pyecloud_saver:
                     else:
                         filename_MP_state = 'MP_state_%d'%(self.i_obs)
                     path_MP_state = self.folder_outp + '/' + filename_MP_state
-                    sio.savemat(path_MP_state, {'tt': beamtim.tt_curr, 'N_mp': MP_e.N_mp, **{kk: _to_host(getattr(MP_e, kk)[0:MP_e.N_mp]) for kk in ['x_mp', 'y_mp', 'z_mp', 'vx_mp', 'vy_mp', 'vz_mp', 'nel_mp']}}, oned_as='row')
+                    sio.savemat(path_MP_state, {'tt': beamtim.tt_curr, 'N_mp': MP_e.N_mp, **{kk: self._to_host(getattr(MP_e, kk)[0:MP_e.N_mp]) for kk in ['x_mp', 'y_mp', 'z_mp', 'vx_mp', 'vy_mp', 'vz_mp', 'nel_mp']}}, oned_as='row')
 
                     print('Save MP state in: ' + path_MP_state)
                     self.i_obs = self.i_obs + 1
@@ -999,14 +998,14 @@ class pyecloud_saver:
                 self.rho_video = []
                 self.t_video = []
             if spacech_ele.last_recomputation_check:
-                self.rho_video.append(_to_host(spacech_ele.rho))
+                self.rho_video.append(self._to_host(spacech_ele.rho))
                 self.t_video.append(beamtim.tt_curr)
             if beamtim.flag_new_bunch_pass:
                 self.rho_video = np.array(self.rho_video)
                 self.t_video = np.array(self.t_video)
                 filename_rho = self.folder_outp + '/rho_video/rho_pass%d.mat'%(beamtim.pass_numb - 1)
                 print('Saving %s'%filename_rho)
-                sio.savemat(filename_rho, {'xg_sc': _to_host(spacech_ele.xg), 'yg_sc': _to_host(spacech_ele.yg), 't_video': self.t_video, 'rho_video': self.rho_video}, oned_as='row')
+                sio.savemat(filename_rho, {'xg_sc': self._to_host(spacech_ele.xg), 'yg_sc': self._to_host(spacech_ele.yg), 't_video': self.t_video, 'rho_video': self.rho_video}, oned_as='row')
                 print('Done')
                 self.rho_video = []
                 self.t_video = []
@@ -1022,14 +1021,14 @@ class pyecloud_saver:
                 if rho_cloud is None:
                     print('Warning! No rho provided for saving.')
                 else:
-                    self.rho_video_cloud.append(_to_host(rho_cloud))
+                    self.rho_video_cloud.append(self._to_host(rho_cloud))
                 self.t_video_cloud.append(beamtim.tt_curr)
             if beamtim.flag_new_bunch_pass:
                 self.rho_video_cloud = np.array(self.rho_video_cloud)
                 self.t_video_cloud = np.array(self.t_video_cloud)
                 filename_rho = self.folder_outp + 'rho_video_%s/rho_pass%d.mat'%(self.cloud_name, beamtim.pass_numb - 1)
                 print('Saving %s'%filename_rho)
-                sio.savemat(filename_rho, {'xg_sc': _to_host(spacech_ele.xg), 'yg_sc': _to_host(spacech_ele.yg), 't_video': self.t_video_cloud, 'rho_video': self.rho_video_cloud}, oned_as='row')
+                sio.savemat(filename_rho, {'xg_sc': self._to_host(spacech_ele.xg), 'yg_sc': self._to_host(spacech_ele.yg), 't_video': self.t_video_cloud, 'rho_video': self.rho_video_cloud}, oned_as='row')
                 print('Done')
                 self.rho_video_cloud = []
                 self.t_video_cloud = []
@@ -1051,8 +1050,8 @@ class pyecloud_saver:
                 self.efy_video = []
                 self.t_efield_video = []
             if spacech_ele.last_recomputation_check:
-                self.efx_video.append(_to_host(spacech_ele.efx))
-                self.efy_video.append(_to_host(spacech_ele.efy))
+                self.efx_video.append(self._to_host(spacech_ele.efx))
+                self.efy_video.append(self._to_host(spacech_ele.efy))
                 self.t_efield_video.append(beamtim.tt_curr)
             if beamtim.flag_new_bunch_pass:
                 self.efx_video = np.array(self.efx_video)
@@ -1060,7 +1059,7 @@ class pyecloud_saver:
                 self.t_efield_video = np.array(self.t_efield_video)
                 filename_efield = self.folder_outp + '/efield_video/efield_pass%d.mat'%(beamtim.pass_numb - 1)
                 print('Saving %s'%filename_efield)
-                sio.savemat(filename_efield, {'xg_sc': _to_host(spacech_ele.xg), 'yg_sc': _to_host(spacech_ele.yg), 't_efield_video': self.t_efield_video,
+                sio.savemat(filename_efield, {'xg_sc': self._to_host(spacech_ele.xg), 'yg_sc': self._to_host(spacech_ele.yg), 't_efield_video': self.t_efield_video,
                                               'efx_video': self.efx_video, 'efy_video': self.efy_video}, oned_as='row')
                 print('Done')
                 self.efx_video = []
@@ -1132,13 +1131,13 @@ class pyecloud_saver:
         # Energy histogram saver
         # if (np.mod(beamtim.ii_curr,self.Nst_En_hist)==0):
         if beamtim.tt_curr >= self.t_last_En_hist + self.Dt_En_hist or np.isclose(beamtim.tt_curr, self.t_last_En_hist + self.Dt_En_hist, rtol=1.e-10, atol=0.0):
-            self.En_hist.append(_to_host(impact_man.En_hist_line).copy())
+            self.En_hist.append(self._to_host(impact_man.En_hist_line).copy())
             self.t_En_hist.append(beamtim.tt_curr)
             impact_man.reset_En_hist_line()
             self.t_last_En_hist = beamtim.tt_curr
 
             if self.flag_cos_angle_hist:
-                self.cos_angle_hist.append(_to_host(impact_man.cos_angle_hist).copy())
+                self.cos_angle_hist.append(self._to_host(impact_man.cos_angle_hist).copy())
                 impact_man.reset_cos_angle_hist()
 
             # Histogram of the kinetic energy of all the particles
@@ -1147,21 +1146,21 @@ class pyecloud_saver:
             Ekin = 0.5 * MP_e.mass/qe * v_mod_square
             ekin_hist = np.zeros(impact_man.Nbin_En_hist, float)
             if N_mp > 0:
-                histf.compute_hist(_to_host(Ekin), _to_host(MP_e.nel_mp[:N_mp]), 0, impact_man.DEn_hist, ekin_hist)
+                histf.compute_hist(self._to_host(Ekin), self._to_host(MP_e.nel_mp[:N_mp]), 0, impact_man.DEn_hist, ekin_hist)
             self.all_Ekin_hist.append(ekin_hist.copy())
 
             # Energy histogram per segment
             if impact_man.flag_seg:
                 if impact_man.flag_En_hist_seg:
                     for iseg in range(impact_man.chamb.N_vert):
-                        self.En_hist_seg[iseg].append(_to_host(impact_man.seg_En_hist_lines[iseg]).copy())
+                        self.En_hist_seg[iseg].append(self._to_host(impact_man.seg_En_hist_lines[iseg]).copy())
                     impact_man.reset_seg_En_hist_lines()
 
 
         # Lifetime histogram saver
         if self.flag_lifetime_hist:
             if beamtim.tt_curr >= self.t_last_lifetime_hist + self.Dt_lifetime_hist or np.isclose(beamtim.tt_curr, self.t_last_lifetime_hist + self.Dt_lifetime_hist, rtol=1.e-10, atol=0.0):
-                self.lifetime_hist.append(_to_host(impact_man.lifetime_hist_line).copy())
+                self.lifetime_hist.append(self._to_host(impact_man.lifetime_hist_line).copy())
                 self.t_lifetime_hist.append(beamtim.tt_curr)
                 impact_man.reset_lifetime_hist_line()
                 self.t_last_lifetime_hist = beamtim.tt_curr
