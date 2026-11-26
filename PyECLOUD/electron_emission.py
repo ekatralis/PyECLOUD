@@ -26,26 +26,21 @@ def sec_energy_hilleret_model2(switch_no_increase_energy, Ngen, sigmafit, mufit,
     array_backend = backend_context.array_backend
     random_backend = backend_context.random_backend
 
-    if switch_no_increase_energy == 0:
-        en_eV = random_backend.lognormal(mufit, sigmafit, Ngen)
-        flag_above_th = (en_eV > E_th)
-        while backend_context.any(flag_above_th):
-            en_eV = array_backend.where(flag_above_th, random_backend.lognormal(mufit, sigmafit, Ngen), en_eV)
-            flag_above_th = (en_eV > E_th)
+    if switch_no_increase_energy in (0, 2):
+        # Lognormal distribution truncated at En_emit_max, sampled by inverse transform:
+        # ln(E) = mufit + sigmafit * Z, with Z standard normal restricted to Z < z_max
+        if switch_no_increase_energy == 0:
+            En_emit_max = E_th
+        else:  # Cut emitted energy at En_impact_eV
+            En_emit_max = array_backend.minimum(En_impact_eV, E_th)
+        special = backend_context.special
+        p_max = special.ndtr((array_backend.log(En_emit_max) - mufit) / sigmafit)
+        en_eV = array_backend.exp(mufit + sigmafit * special.ndtri(p_max * random_backend.rand(Ngen)))
 
-    elif switch_no_increase_energy == 2:  # Cut emitted energy at En_impact_eV
-        En_emit_max = array_backend.minimum(En_impact_eV, E_th)
-
-        flag_low_energy = En_impact_eV < thresh_low_energy
-
-        en_eV = random_backend.lognormal(mufit, sigmafit, Ngen)
-        flag_above_th = ((en_eV > En_emit_max) & (~flag_low_energy))
-        while backend_context.any(flag_above_th):
-            en_eV = array_backend.where(flag_above_th, random_backend.lognormal(mufit, sigmafit, Ngen), en_eV)
-            flag_above_th = ((en_eV > En_emit_max) & (~flag_low_energy))
-
-        # Linear PDF for impacting energies < 1 eV
-        en_eV = array_backend.where(flag_low_energy, En_impact_eV * array_backend.sqrt(random_backend.rand(Ngen)), en_eV)
+        if switch_no_increase_energy == 2:
+            # Linear PDF for impacting energies < thresh_low_energy
+            flag_low_energy = En_impact_eV < thresh_low_energy
+            en_eV = array_backend.where(flag_low_energy, En_impact_eV * array_backend.sqrt(random_backend.rand(Ngen)), en_eV)
 
     elif switch_no_increase_energy == 1:
 
