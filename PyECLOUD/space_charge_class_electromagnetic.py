@@ -15,7 +15,7 @@ na = lambda x: np.array([x])
 
 class space_charge_electromagnetic(space_charge, object):
 
-    def __init__(self, chamb, Dh, gamma, Dt_sc=None, PyPICmode='FiniteDifferences_ShortleyWeller' , sparse_solver='PyKLU',
+    def __init__(self, chamb, Dh, gamma, Dt_sc=None, PyPICmode='FiniteDifferences_ShortleyWeller' , sparse_solver=None,
                  f_telescope=None, target_grid=None, N_nodes_discard=None, N_min_Dh_main=None, Dh_U_eV=None,
                  context=xo.context_default):
 

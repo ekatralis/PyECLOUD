@@ -102,7 +102,7 @@ parameters_dict = {
             'Dt_lifetime_hist':None,
 
             'Dh_electric_energy': None,
-            'sparse_solver': 'PyKLU',
+            'sparse_solver': None,
             'PyPICmode'    : 'FiniteDifferences_ShortleyWeller',
             'use_gpu': False,
             'flag_reinterp_fields_at_substeps': False,

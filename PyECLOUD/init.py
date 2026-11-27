@@ -239,9 +239,6 @@ def read_input_files_and_init_components(pyecl_input_folder='./', skip_beam=Fals
     elif spacech_ele is not None:
         spacech_ele_sim = spacech_ele
     else:
-        if cc.sparse_solver == 'klu':
-            print('''sparse_solver: 'klu' no longer supported --> going to PyKLU''')
-            cc.sparse_solver = 'PyKLU'
 
         if cc.flag_em_tracking:
             if skip_beam:

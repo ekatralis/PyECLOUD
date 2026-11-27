@@ -28,10 +28,11 @@ PyECLOUD declares its Python dependencies, including the Poisson solver package
 The Python import
 names are `PyECLOUD`, `PyHEADTAIL`, `PyPIC` and `PyKLU`.
 
-[PyKLU](https://pypi.org/project/PyKLU/) is the default sparse solver, chosen for
-its speed advantage over SciPy's SuperLU solver. PyECLOUD can also run without
-PyKLU using SciPy: set `sparse_solver = 'scipy_slu'` in
-`simulation_parameters.input` to select it.
+The sparse solver of the field solver is chosen by xobjects for the context:
+on CPU [PyKLU](https://pypi.org/project/PyKLU/), chosen for its speed advantage
+over SciPy's SuperLU solver, with SciPy as fallback when PyKLU is not installed;
+on GPU cuDSS, with the CuPy SuperLU solvers as fallback. Set `sparse_solver` in
+`simulation_parameters.input` only to force a specific solver.
 
 For later sessions, activate the existing environment with:
 

@@ -152,8 +152,10 @@ passages) given in the beam description.
 * - `t_sc_ON`
   - \[s\] Electron space charge forces are neglected for $t <$ `t_sc_ON`. Usually set to 0.
 * - `sparse_solver`
-  - *Optional, default `'PyKLU'`.* Sparse solver: `'PyKLU'` or `'scipy_slu'` (SciPy SuperLU).
-    The old value `'klu'` is still accepted and selects `'PyKLU'`.
+  - *Optional, default `None`.* Sparse solver of the field solver. By default xobjects chooses
+    it for the context (PyKLU, else SciPy SuperLU on CPU; cuDSS, else the CuPy SuperLU solvers
+    on GPU). Set it only to force a solver: `'PyKLU'` or `'scipySLU'` on CPU, `'cuDSS'`,
+    `'CachedSLU'` or `'cupySLU'` on GPU. The old names `'klu'` and `'scipy_slu'` are still accepted.
 * - `PyPICmode`
   - *Optional, default `'FiniteDifferences_ShortleyWeller'`.* Field solver:
     `'FiniteDifferences_ShortleyWeller'`, `'ShortleyWeller_WithTelescopicGrids'`, or
