@@ -1,12 +1,15 @@
 from pathlib import Path
+import pickle
 import shutil
 
 import numpy as np
 from numpy.testing import assert_allclose
 import pytest
+import xobjects as xo
 
 from PyECLOUD import __version__
 from PyECLOUD.buildup_simulation import BuildupSimulation
+from PyECLOUD.sec_emission_model_accurate_low_ene import SEY_model_acc_low_ene
 
 
 @pytest.mark.parametrize('track_method', ['Boris', 'BorisMultipole'])
@@ -32,3 +35,20 @@ def test_short_buildup(tmp_path, monkeypatch, track_method):
     assert np.all(np.isfinite(sim.spacech_ele.phi))
     log = (tmp_path / 'logfile.txt').read_text()
     assert f'PyECLOUD Version {__version__}' in log
+
+
+def test_simulation_state_pickles(tmp_path, monkeypatch):
+    # The simulation state saver and the checkpoints pickle the clouds; the compiled
+    # kernels are dropped and rebuilt for the restored context
+    inputs = Path(__file__).parent / 'fixtures' / 'buildup'
+    for source in inputs.iterdir():
+        shutil.copy2(source, tmp_path / source.name)
+    monkeypatch.chdir(tmp_path)
+    sim = BuildupSimulation(pyecl_input_folder=str(tmp_path))
+    impact_man = pickle.loads(pickle.dumps(sim.cloud_list, protocol=-1))[0].impact_man
+    assert impact_man.context is not sim.cloud_list[0].impact_man.context
+    assert 'impact_hists' in impact_man._kernels
+
+
+def test_sey_subclasses_default_to_cpu_context():
+    assert SEY_model_acc_low_ene(Emax=300., del_max=1.7, R0=0.7).context is xo.context_default

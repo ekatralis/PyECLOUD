@@ -108,6 +108,17 @@ class impact_management(object):
 
         print('Done impact man. init.')
 
+    # The compiled kernels cannot be pickled (simulation checkpoints): they are dropped
+    # and rebuilt for the restored context
+    def __getstate__(self):
+        state = self.__dict__.copy()
+        del state['_kernels']
+        return state
+
+    def __setstate__(self, state):
+        self.__dict__.update(state)
+        self._kernels = kernels.get_kernels(self.context)
+
     def reset_impact_hist_tot(self):
         self.nel_impact_hist_tot *= 0.
 

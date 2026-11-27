@@ -50,6 +50,9 @@ class SEY_model_ECLOUD(object):
                    1: 'true',
                    }
 
+    # Default for the subclasses, which do not call this __init__ and run on the CPU only
+    context = xo.context_default
+
     def __init__(
         self, Emax, del_max, R0,
         E_th=None, sigmafit=None, mufit=None,
