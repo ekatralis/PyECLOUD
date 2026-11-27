@@ -614,8 +614,8 @@ class Ecloud(object):
 
             if self.save_ele_field_probes:
                 MP_probes = Empty()
-                MP_probes.x_mp = self.x_probes
-                MP_probes.y_mp = self.y_probes
+                MP_probes.x_mp = self.context.nparray_to_context_array(self.x_probes)
+                MP_probes.y_mp = self.context.nparray_to_context_array(self.y_probes)
                 MP_probes.nel_mp = self.x_probes * 0.0 + 1.0  # fictitious charge of 1 C
                 MP_probes.N_mp = len(self.x_probes)
                 Ex_sc_probe, Ey_sc_probe = spacech_ele.get_sc_eletric_field(MP_probes)
@@ -736,36 +736,40 @@ class Ecloud(object):
 
     def _finalize(self):
 
+        def stack(arrays):
+            # The recorded arrays are on the context: moved to the host in one transfer
+            return self.context.nparray_from_context_array(self.context.nplike_lib.array(arrays[::-1]))
+
         if self.save_ele_distributions_last_track:
-            self.rho_ele_last_track = np.array(self.rho_ele_last_track[::-1])
+            self.rho_ele_last_track = stack(self.rho_ele_last_track)
 
         if self.save_ele_potential:
-            self.phi_ele_last_track = np.array(self.phi_ele_last_track[::-1])
+            self.phi_ele_last_track = stack(self.phi_ele_last_track)
 
         if self.save_ele_field:
-            self.Ex_ele_last_track = np.array(self.Ex_ele_last_track[::-1])
-            self.Ey_ele_last_track = np.array(self.Ey_ele_last_track[::-1])
+            self.Ex_ele_last_track = stack(self.Ex_ele_last_track)
+            self.Ey_ele_last_track = stack(self.Ey_ele_last_track)
 
         if self.save_beam_distributions_last_track:
-            self.rho_beam_last_track = np.array(self.rho_beam_last_track[::-1])
+            self.rho_beam_last_track = stack(self.rho_beam_last_track)
 
         if self.save_beam_potential:
-            self.phi_beam_last_track = np.array(self.phi_beam_last_track[::-1])
+            self.phi_beam_last_track = stack(self.phi_beam_last_track)
 
         if self.save_beam_field:
-            self.Ex_beam_last_track = np.array(self.Ex_beam_last_track[::-1])
-            self.Ey_beam_last_track = np.array(self.Ey_beam_last_track[::-1])
+            self.Ex_beam_last_track = stack(self.Ex_beam_last_track)
+            self.Ey_beam_last_track = stack(self.Ey_beam_last_track)
 
         if self.save_ele_MP_position:
-            self.x_MP_last_track = np.array(self.x_MP_last_track[::-1])
-            self.y_MP_last_track = np.array(self.y_MP_last_track[::-1])
+            self.x_MP_last_track = stack(self.x_MP_last_track)
+            self.y_MP_last_track = stack(self.y_MP_last_track)
 
         if self.save_ele_MP_velocity:
-            self.vx_MP_last_track = np.array(self.vx_MP_last_track[::-1])
-            self.vy_MP_last_track = np.array(self.vy_MP_last_track[::-1])
+            self.vx_MP_last_track = stack(self.vx_MP_last_track)
+            self.vy_MP_last_track = stack(self.vy_MP_last_track)
 
         if self.save_ele_MP_size:
-            self.nel_MP_last_track = np.array(self.nel_MP_last_track[::-1])
+            self.nel_MP_last_track = stack(self.nel_MP_last_track)
 
         if (
             self.save_ele_MP_position
@@ -775,12 +779,8 @@ class Ecloud(object):
             self.N_MP_last_track = np.array(self.N_MP_last_track[::-1])
 
         if self.save_ele_field_probes:
-            self.Ex_ele_last_track_at_probes = np.array(
-                self.Ex_ele_last_track_at_probes[::-1]
-            )
-            self.Ey_ele_last_track_at_probes = np.array(
-                self.Ey_ele_last_track_at_probes[::-1]
-            )
+            self.Ex_ele_last_track_at_probes = stack(self.Ex_ele_last_track_at_probes)
+            self.Ey_ele_last_track_at_probes = stack(self.Ey_ele_last_track_at_probes)
 
     def _finalize_and_reinitialize(self):
         print("Exec. finalize and reinitialize")

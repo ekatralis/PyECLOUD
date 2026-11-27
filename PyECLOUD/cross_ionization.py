@@ -313,15 +313,10 @@ class Cross_Ionization(object):
 
             if N_mp > 0:
 
-                nel_mp = MP_e.nel_mp[:N_mp]
-
-                x_mp = MP_e.x_mp[:N_mp]
-                y_mp = MP_e.y_mp[:N_mp]
-                z_mp = MP_e.z_mp[:N_mp]
-
-                vx_mp = MP_e.vx_mp[:N_mp]
-                vy_mp = MP_e.vy_mp[:N_mp]
-                vz_mp = MP_e.vz_mp[:N_mp]
+                # The cross-ionization is computed on the host
+                nel_mp, x_mp, y_mp, z_mp, vx_mp, vy_mp, vz_mp = (
+                    MP_e.context.nparray_from_context_array(arr[:N_mp])
+                    for arr in (MP_e.nel_mp, MP_e.x_mp, MP_e.y_mp, MP_e.z_mp, MP_e.vx_mp, MP_e.vy_mp, MP_e.vz_mp))
 
                 v_mp = np.sqrt(vx_mp * vx_mp +
                                vy_mp * vy_mp +
@@ -352,13 +347,9 @@ class Cross_Ionization(object):
 
                 if new_mps['N_new_MPs'] > 0:
                     MP_e.add_new_MPs(new_mps['N_new_MPs'],
-                                     new_mps['nel_new_MPs'],
-                                     new_mps['x_new_MPs'],
-                                     new_mps['y_new_MPs'],
-                                     new_mps['z_new_MPs'],
-                                     new_mps['vx_new_MPs'],
-                                     new_mps['vy_new_MPs'],
-                                     new_mps['vz_new_MPs'],
+                                     *(MP_e.context.nparray_to_context_array(new_mps[key]) for key in
+                                       ('nel_new_MPs', 'x_new_MPs', 'y_new_MPs', 'z_new_MPs',
+                                        'vx_new_MPs', 'vy_new_MPs', 'vz_new_MPs')),
                                      t_last_impact)
 
                 # Add to saved data

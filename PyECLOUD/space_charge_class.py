@@ -116,8 +116,8 @@ class space_charge:
                     np.arange(-chamb.x_aper*1.01, chamb.x_aper*1.01, Dh_U_eV),
                     np.arange(-chamb.y_aper*1.01, chamb.y_aper*1.01, Dh_U_eV))
 
-            self.xn_U_eV = self.xn_U_eV.T.flatten()
-            self.yn_U_eV = self.yn_U_eV.T.flatten()
+            self.xn_U_eV = context.nparray_to_context_array(self.xn_U_eV.T.flatten())
+            self.yn_U_eV = context.nparray_to_context_array(self.yn_U_eV.T.flatten())
         else:
             self.evaluate_U_eV = False
 
@@ -165,7 +165,9 @@ class space_charge:
                 n_sims = self.comm.Get_size()
                 myid = self.comm.Get_rank()
 
-                sendbuf = self.PyPICobj.rho.flatten()
+                # MPI exchanges host buffers
+                context = self.PyPICobj.context
+                sendbuf = context.nparray_from_context_array(self.PyPICobj.rho).flatten()
                 recvbuf = np.zeros((len(sendbuf)*n_sims))
                 self.comm.Gather(sendbuf, recvbuf) # assumes root is 0
 
@@ -177,7 +179,7 @@ class space_charge:
                     avgrho = 0 * sendbuf # prepare buffer for receive
                 
                 self.comm.Bcast(avgrho)
-                self.PyPICobj.rho = avgrho.reshape(self.PyPICobj.rho.shape)
+                self.PyPICobj.rho = context.nparray_to_context_array(avgrho.reshape(self.PyPICobj.rho.shape))
 
             self.PyPICobj.solve()
 
