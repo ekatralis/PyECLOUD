@@ -374,7 +374,6 @@ class Cross_Ionization(object):
 
     def _extract_sigma(self, Dt, cloud_dict, n_rep, energy_eV):
 
-        v0 = 0.
         N_ene = len(energy_eV)
 
         N_mp = n_rep

@@ -9,7 +9,6 @@ import scipy.io as sio
 import scipy.special as sspe
 import xobjects as xo
 from . import geom_impact_poly_fast_impact as gipfi
-from numpy import array
 from PyPIC.PyPIC_Scatter_Gather import PyPIC_Scatter_Gather
 
 
@@ -129,7 +128,6 @@ class beam_and_timing:
                 raise ValueError('Grid size Dh_beam_field MUST be provided for beam field computation!')
 
             from . import space_charge_class as scc
-            from numpy import exp, pi
             scb = scc.space_charge(chamb, Dh_beam_field, Dt_sc=1., context=context)
 
             print('Computing beam charge density')

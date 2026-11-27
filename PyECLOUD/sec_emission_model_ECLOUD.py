@@ -3,7 +3,6 @@
 # Copyright (c) CERN, 2011.                   #
 # ########################################### #
 
-import numpy as np
 import xobjects as xo
 from . import electron_emission as ee
 

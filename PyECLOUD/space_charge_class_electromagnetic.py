@@ -8,20 +8,8 @@ import xobjects as xo
 from .space_charge_class import space_charge
 from scipy.constants import epsilon_0, mu_0
 from scipy.constants import c  as c_light
-
-from . import int_field_for as iff
 import sys
-if sys.version_info.major>2:
-    from io import StringIO
-else:
-    from io import BytesIO as StringIO
-
-import matplotlib.pyplot as plt
-import matplotlib as mpl
-from . import rhocompute as rhocom
-from mpl_toolkits.axes_grid1 import make_axes_locatable
-from matplotlib import colors
-from . import int_field_for as iff
+from io import StringIO
 
 na = lambda x: np.array([x])
 

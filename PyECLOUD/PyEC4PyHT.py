@@ -3,7 +3,6 @@
 # Copyright (c) CERN, 2011.                   #
 # ########################################### #
 
-import os
 from ._git import get_git_info
 from ._version import __version__
 import time

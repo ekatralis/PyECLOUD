@@ -8,7 +8,6 @@ import os
 import warnings
 import numpy as np
 from scipy.constants import c, m_e, e as qe
-from scipy.constants import m_p
 
 from . import myloadmat_to_obj as mlm
 

@@ -4,7 +4,6 @@
 # ########################################### #
 
 
-import time
 from functools import partial
 import numpy as np
 import numpy.random as random
