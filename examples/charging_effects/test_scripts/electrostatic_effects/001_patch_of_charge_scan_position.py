@@ -30,7 +30,7 @@ chamber = poly.polyg_cham_geom_object({'Vx':na([x_aper, -x_aper, -x_aper, x_aper
 									   'x_sem_ellip_insc':0.99*x_aper,
 									   'y_sem_ellip_insc':0.99*y_aper})
 
-pic = PIC_FDSW.FiniteDifferences_ShortleyWeller_SquareGrid(chamb = chamber, Dh = Dh, sparse_solver = 'PyKLU')
+pic = PIC_FDSW.FiniteDifferences_ShortleyWeller_SquareGrid(chamb = chamber, Dh = Dh)
 
 
 YY,XX = np.meshgrid(pic.yg, pic.xg)

@@ -103,7 +103,6 @@ ecloud = Ecloud(
     N_mp_max=N_mp_max,
     nel_mp_ref_0=nel_mp_ref_0,
     # Particle-in-cell settings (multi-grid)
-    sparse_solver='scipy_slu',
     PyPICmode='ShortleyWeller_WithTelescopicGrids',
     Dh_sc=1e-3, # grid size covering the whole cha
     f_telescope=0.3,

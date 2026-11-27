@@ -70,8 +70,7 @@ ecloud = PyEC4PyHT.Ecloud(
         #x_beam_offset = x_beam_offset,
         #y_beam_offset = y_beam_offset,
         #probes_position = probes_position,
-        save_pyecl_outp_as='test_saving',
-        sparse_solver='PyKLU')
+        save_pyecl_outp_as='test_saving')
 print('Done.')
 
 

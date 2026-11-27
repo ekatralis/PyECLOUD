@@ -22,8 +22,6 @@ sigma_z = 10e-2
 epsn_x = 2.5e-6
 epsn_y = 2.5e-6
 
-sparse_solver = 'PyKLU'  # 'scipy_slu'
-
 
 # Define the machine
 #============================
@@ -59,7 +57,6 @@ ecloud_multigrid = PyEC4PyHT.Ecloud(
                  'Dh_target': .1 * bunch.sigma_x()},
     N_nodes_discard=10.,
     N_min_Dh_main=10,
-    sparse_solver=sparse_solver,
     verbose=True)
 
 

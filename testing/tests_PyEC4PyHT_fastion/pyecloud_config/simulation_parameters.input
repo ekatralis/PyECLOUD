@@ -55,7 +55,6 @@ Dt_sc = 1.
 Dh_sc = None
 t_sc_ON=0e-9;		#s
 #PyPICmode = 'FFT_OpenBoundary' 
-sparse_solver = 'klu'
 
 flag_movie = 0             #1/0
 flag_sc_movie = 0          #1/0

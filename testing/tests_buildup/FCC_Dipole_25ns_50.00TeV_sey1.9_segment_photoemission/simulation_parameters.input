@@ -58,7 +58,6 @@ Nvz_regen = 51	#it must be odd!
 Dt_sc = .5e-09
 Dh_sc = .2e-03
 t_sc_ON = 0e-9		#s
-sparse_solver = 'klu'
 
 flag_movie = 0             #1/0
 flag_sc_movie = 0          #1/0

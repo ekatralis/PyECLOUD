@@ -25,8 +25,6 @@ sigma_z = 10e-2
 epsn_x = 2.5e-6
 epsn_y = 2.5e-6
 
-sparse_solver = 'PyKLU'  # 'scipy_slu'
-
 
 # Define the machine
 #============================
@@ -72,8 +70,7 @@ ecloud_singlegrid = PyEC4PyHT.Ecloud(
     B_multip=[0.],
     x_beam_offset=x_beam_offset,
     y_beam_offset=y_beam_offset,
-    probes_position=probes_position,
-    sparse_solver=sparse_solver)
+    probes_position=probes_position)
 
 ecloud_multigrid = PyEC4PyHT.Ecloud(
     L_ecloud=L_ecloud, slicer=slicer,
@@ -94,8 +91,7 @@ ecloud_multigrid = PyEC4PyHT.Ecloud(
     N_min_Dh_main=10,
     x_beam_offset=x_beam_offset,
     y_beam_offset=y_beam_offset,
-    probes_position=probes_position,
-    sparse_solver=sparse_solver)
+    probes_position=probes_position)
 
 
 # Singlegrid tracking time
