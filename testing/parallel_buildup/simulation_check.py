@@ -34,7 +34,8 @@ ax1 = fig.add_subplot(2,1,1)
 ax2 = fig.add_subplot(2,1,2)
 
 ax1.plot(ec.pyeclsaver.xg_hist, np.sum(ec.pyeclsaver.nel_hist, axis=0))
-ax2.plot(sim.spacech_ele.xg, np.sum(sim.spacech_ele.rho, axis=1))
+rho = sim.spacech_ele.PyPICobj.context.nparray_from_context_array(sim.spacech_ele.rho)
+ax2.plot(sim.spacech_ele.xg, np.sum(rho, axis=1))
 
 
 plt.savefig("output.png")

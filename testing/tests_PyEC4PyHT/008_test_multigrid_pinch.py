@@ -190,20 +190,22 @@ xn = xn.flatten()
 yn = yn.T
 yn = yn.flatten()
 
-#pic gather field
-Ex_singlegrid_n, Ey_singlegrid_n = pic_singlegrid.gather(xn, yn)
+#pic gather field (the PICs take and return arrays on their context)
+to_ctx, to_np = pic_singlegrid.context.nparray_to_context_array, pic_singlegrid.context.nparray_from_context_array
+xn_ctx, yn_ctx = to_ctx(xn), to_ctx(yn)
+Ex_singlegrid_n, Ey_singlegrid_n = map(to_np, pic_singlegrid.gather(xn_ctx, yn_ctx))
 Ex_singlegrid_matrix = np.reshape(Ex_singlegrid_n, (len(y_grid_probes), len(x_grid_probes)), 'F').T
 Ey_singlegrid_matrix = np.reshape(Ey_singlegrid_n, (len(y_grid_probes), len(x_grid_probes)), 'F').T
 
-Ex_multigrid_n, Ey_multigrid_n = pic_multigrid.gather(xn, yn)
+Ex_multigrid_n, Ey_multigrid_n = map(to_np, pic_multigrid.gather(xn_ctx, yn_ctx))
 Ex_multigrid_matrix = np.reshape(Ex_multigrid_n, (len(y_grid_probes), len(x_grid_probes)), 'F').T
 Ey_multigrid_matrix = np.reshape(Ey_multigrid_n, (len(y_grid_probes), len(x_grid_probes)), 'F').T
 
 #pic gather rho
-rho_multigrid_n = pic_multigrid.gather_rho(xn, yn)
+rho_multigrid_n = to_np(pic_multigrid.gather_rho(xn_ctx, yn_ctx))
 rho_multigrid_matrix = np.reshape(rho_multigrid_n, (len(y_grid_probes), len(x_grid_probes)), 'F').T
 
-rho_singlegrid_n = pic_singlegrid.gather_rho(xn, yn)
+rho_singlegrid_n = to_np(pic_singlegrid.gather_rho(xn_ctx, yn_ctx))
 rho_singlegrid_matrix = np.reshape(rho_singlegrid_n, (len(y_grid_probes), len(x_grid_probes)), 'F').T
 
 #plot
