@@ -138,12 +138,12 @@ def read_input_files_and_init_components(pyecl_input_folder='./', skip_beam=Fals
         if cc.track_method != 'BorisMultipole':
             unsupported.append("track_method='%s'" % cc.track_method)
         for cloud_par in cloud_par_list:
-            if cloud_par.cc.switch_model not in (0, 'ECLOUD'):
+            if cloud_par.cc.switch_model not in (0, 'ECLOUD', 'perfect_absorber'):
                 unsupported.append("switch_model=%r" % cloud_par.cc.switch_model)
         if unsupported:
             raise inp_spec.PyECLOUD_ConfigException(
                 "GPU mode supports polygonal chambers, track_method='BorisMultipole' and "
-                "switch_model='ECLOUD'; got " + ', '.join(unsupported))
+                "switch_model='ECLOUD' or 'perfect_absorber'; got " + ', '.join(unsupported))
 
     # Init chamber
     flag_non_unif_sey = False
@@ -250,7 +250,7 @@ def read_input_files_and_init_components(pyecl_input_folder='./', skip_beam=Fals
 
             spacech_ele_sim = scc_em.space_charge_electromagnetic(chamb, cc.Dh_sc, b_par.gamma_rel, Dt_sc=cc.Dt_sc, sparse_solver=cc.sparse_solver, PyPICmode=cc.PyPICmode,
                                            f_telescope=cc.f_telescope, target_grid=cc.target_grid, N_nodes_discard=cc.N_nodes_discard, N_min_Dh_main=cc.N_min_Dh_main,
-                                           Dh_U_eV=cc.Dh_electric_energy)
+                                           Dh_U_eV=cc.Dh_electric_energy, context=context)
         else:
             spacech_ele_sim = scc.space_charge(chamb, cc.Dh_sc, Dt_sc=cc.Dt_sc, sparse_solver=cc.sparse_solver, PyPICmode=cc.PyPICmode,
                                         context=context,
@@ -288,7 +288,7 @@ def read_input_files_and_init_components(pyecl_input_folder='./', skip_beam=Fals
 
         # Init secondary emission object
         if thiscloud.switch_model == 'perfect_absorber':
-            sey_mod = SEY_model_perfect_absorber()
+            sey_mod = SEY_model_perfect_absorber(context=context)
         else:
 
             kwargs_secem = {}

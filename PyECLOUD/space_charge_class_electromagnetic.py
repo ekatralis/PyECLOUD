@@ -4,6 +4,7 @@
 # ########################################### #
 
 import numpy as np
+import xobjects as xo
 from .space_charge_class import space_charge
 from scipy.constants import epsilon_0, mu_0
 from scipy.constants import c  as c_light
@@ -27,10 +28,11 @@ na = lambda x: np.array([x])
 class space_charge_electromagnetic(space_charge, object):
 
     def __init__(self, chamb, Dh, gamma, Dt_sc=None, PyPICmode='FiniteDifferences_ShortleyWeller' , sparse_solver='PyKLU',
-                 f_telescope=None, target_grid=None, N_nodes_discard=None, N_min_Dh_main=None, Dh_U_eV=None):
+                 f_telescope=None, target_grid=None, N_nodes_discard=None, N_min_Dh_main=None, Dh_U_eV=None,
+                 context=xo.context_default):
 
         super(space_charge_electromagnetic, self).__init__(chamb, Dh, Dt_sc, PyPICmode , sparse_solver,
-                     f_telescope, target_grid, N_nodes_discard, N_min_Dh_main, Dh_U_eV)
+                     f_telescope, target_grid, N_nodes_discard, N_min_Dh_main, Dh_U_eV, context=context)
 
         self.flag_em_tracking = True
         # Initialize additional states for vector potential
@@ -88,8 +90,8 @@ class space_charge_electromagnetic(space_charge, object):
             dAy_dt = (self.state_Ay.gather_phi(MP_e.x_mp[0:MP_e.N_mp], MP_e.y_mp[0:MP_e.N_mp]) -  self.state_Ay_old.gather_phi(MP_e.x_mp[0:MP_e.N_mp], MP_e.y_mp[0:MP_e.N_mp]))/self.Dt_sc
         # If first passage set derivatives to zero
         else:
-            dAx_dt = np.zeros(MP_e.N_mp)
-            dAy_dt = np.zeros(MP_e.N_mp)
+            dAx_dt = self.PyPICobj.context.zeros(MP_e.N_mp)
+            dAy_dt = self.PyPICobj.context.zeros(MP_e.N_mp)
 
         # Compute E-field in lab frame (E = -grad phi - dA/dt)
         Ex_sc_n = m_dphi_dx - dAx_dt

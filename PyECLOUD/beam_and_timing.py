@@ -8,6 +8,7 @@ import numpy as np
 import scipy.io as sio
 import scipy.special as sspe
 import xobjects as xo
+from . import geom_impact_poly_fast_impact as gipfi
 from numpy import array
 from PyPIC.PyPIC_Scatter_Gather import PyPIC_Scatter_Gather
 
@@ -218,26 +219,36 @@ class beam_and_timing:
             if N_min_Dh_main_beam is None:
                 raise ValueError(' N_min_Dh_main_beam MUST be provided for multigrid beam field computation!')
 
-            import PyPIC.FiniteDifferences_ShortleyWeller_SquareGrid as PIC_FDSW
-            PyPICmain = PIC_FDSW.FiniteDifferences_ShortleyWeller_SquareGrid(chamb=chamb, Dh=Dh_beam_field, sparse_solver='PyKLU')
-            import PyPIC.MultiGrid as PIC_MG
+            if isinstance(context, xo.ContextCupy):
+                import PyPIC.CUDAFiniteDifferences_ShortleyWeller_SquareGrid as PIC_FDSW
+                import PyPIC.CUDAMultiGrid as PIC_MG
+                sparse_solver, kwargs_pic = 'cuDSS', {'context': context}
+                # PyPIC builds its matrices on the host
+                chamb = gipfi.polyg_cham_geom_object(chamb.dict_chm, flag_non_unif_sey=False,
+                                                     flag_assume_convex=chamb.flag_assume_convex)
+            else:
+                import PyPIC.FiniteDifferences_ShortleyWeller_SquareGrid as PIC_FDSW
+                import PyPIC.MultiGrid as PIC_MG
+                sparse_solver, kwargs_pic = 'PyKLU', {}
+            PyPICmain = PIC_FDSW.FiniteDifferences_ShortleyWeller_SquareGrid(chamb=chamb, Dh=Dh_beam_field,
+                                                                             sparse_solver=sparse_solver, **kwargs_pic)
             PyPICobj = PIC_MG.AddTelescopicGrids(pic_main=PyPICmain, f_telescope=f_telescope_beam, target_grid=target_grid_beam,
-                                                 N_nodes_discard=N_nodes_discard_beam, N_min_Dh_main=N_min_Dh_main_beam, sparse_solver='PyKLU')
+                                                 N_nodes_discard=N_nodes_discard_beam, N_min_Dh_main=N_min_Dh_main_beam, sparse_solver=sparse_solver)
 
             # set rho
             # PyPICmain.rho=1./(2.*np.pi*sigmax*sigmay)*np.exp(-(PyPICmain.xn-x_beam_pos)**2/(2.*sigmax**2)-(PyPICmain.yn-y_beam_pos)**2/(2.*sigmay**2))
-            PyPICmain.rho = 1. / (4. * Dh_beam_field**2) * (sspe.erf((PyPICmain.xn - x_beam_pos) / (np.sqrt(2) * sigmax) + Dh_beam_field / (2 * np.sqrt(2) * sigmax))\
+            PyPICmain.rho = context.nparray_to_context_array(1. / (4. * Dh_beam_field**2) * (sspe.erf((PyPICmain.xn - x_beam_pos) / (np.sqrt(2) * sigmax) + Dh_beam_field / (2 * np.sqrt(2) * sigmax))\
                                                             - sspe.erf((PyPICmain.xn - x_beam_pos) / (np.sqrt(2) * sigmax) - Dh_beam_field / (2 * np.sqrt(2) * sigmax)))\
                 * (sspe.erf((PyPICmain.yn - y_beam_pos) / (np.sqrt(2) * sigmay) + Dh_beam_field / (2 * np.sqrt(2) * sigmay))\
-                   - sspe.erf((PyPICmain.yn - y_beam_pos) / (np.sqrt(2) * sigmay) - Dh_beam_field / (2 * np.sqrt(2) * sigmay)))
+                   - sspe.erf((PyPICmain.yn - y_beam_pos) / (np.sqrt(2) * sigmay) - Dh_beam_field / (2 * np.sqrt(2) * sigmay))))
             for pic_dual in PyPICobj.pic_list:
                 pic = pic_dual.pic_internal
                 dh = pic_dual.pic_internal.Dh
                 #pic.rho=1./(2.*np.pi*sigmax*sigmay)*np.exp(-(pic.xn-x_beam_pos)**2/(2.*sigmax**2)-(pic.yn-y_beam_pos)**2/(2.*sigmay**2))
-                pic.rho = 1. / (4. * dh**2) * (sspe.erf((pic.xn - x_beam_pos) / (np.sqrt(2) * sigmax) + dh / (2 * np.sqrt(2) * sigmax))\
+                pic.rho = context.nparray_to_context_array(1. / (4. * dh**2) * (sspe.erf((pic.xn - x_beam_pos) / (np.sqrt(2) * sigmax) + dh / (2 * np.sqrt(2) * sigmax))\
                                                - sspe.erf((pic.xn - x_beam_pos) / (np.sqrt(2) * sigmax) - dh / (2 * np.sqrt(2) * sigmax)))\
                     * (sspe.erf((pic.yn - y_beam_pos) / (np.sqrt(2) * sigmay) + dh / (2 * np.sqrt(2) * sigmay))\
-                       - sspe.erf((pic.yn - y_beam_pos) / (np.sqrt(2) * sigmay) - dh / (2 * np.sqrt(2) * sigmay)))
+                       - sspe.erf((pic.yn - y_beam_pos) / (np.sqrt(2) * sigmay) - dh / (2 * np.sqrt(2) * sigmay))))
 
             PyPICobj.solve()
 

@@ -8,6 +8,7 @@
 import os
 
 import numpy as np
+import xobjects as xo
 import scipy.io as sio
 from numpy.random import rand
 from .sec_emission_model_ECLOUD import SEY_model_ECLOUD
@@ -19,11 +20,11 @@ class SEY_model_perfect_absorber(object):
     }
 
 
-    def __init__(self):
+    def __init__(self, context=xo.context_default):
         """
         Perfect absorber
         """
-        pass
+        self.context = context
 
     def SEY_model_evol(self, Dt):
         pass
@@ -46,14 +47,14 @@ class SEY_model_perfect_absorber(object):
             i_seg_replace = i_found
 
         
-        nel_new_MPs = np.array([])
-        x_new_MPs = np.array([])
-        y_new_MPs = np.array([])
-        z_new_MPs = np.array([])
-        vx_new_MPs = np.array([])
-        vy_new_MPs = np.array([])
-        vz_new_MPs = np.array([])
-        i_seg_new_MPs = np.array([])
+        nel_new_MPs = self.context.zeros(0)
+        x_new_MPs = self.context.zeros(0)
+        y_new_MPs = self.context.zeros(0)
+        z_new_MPs = self.context.zeros(0)
+        vx_new_MPs = self.context.zeros(0)
+        vy_new_MPs = self.context.zeros(0)
+        vz_new_MPs = self.context.zeros(0)
+        i_seg_new_MPs = self.context.zeros(0)
 
         nel_emit_tot_events = nel_impact * 0.
         event_type = np.zeros_like(nel_impact)
