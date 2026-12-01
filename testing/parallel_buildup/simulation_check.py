@@ -38,4 +38,4 @@ rho = sim.spacech_ele.PyPICobj.context.nparray_from_context_array(sim.spacech_el
 ax2.plot(sim.spacech_ele.xg, np.sum(rho, axis=1))
 
 
-plt.savefig("output.png")
+plt.savefig("output_%02d.png" % myid)
