@@ -8,7 +8,6 @@ import numpy as np
 import scipy.io as sio
 import scipy.special as sspe
 import xobjects as xo
-from . import geom_impact_poly_fast_impact as gipfi
 from PyPIC.PyPIC_Scatter_Gather import PyPIC_Scatter_Gather
 
 
@@ -220,9 +219,7 @@ class beam_and_timing:
             import PyPIC.FiniteDifferences_ShortleyWeller_SquareGrid as PIC_FDSW
             import PyPIC.MultiGrid as PIC_MG
             if isinstance(context, xo.ContextCupy):
-                # PyPIC builds its matrices on the host
-                chamb = gipfi.polyg_cham_geom_object(chamb.dict_chm, flag_non_unif_sey=False,
-                                                     flag_assume_convex=chamb.flag_assume_convex)
+                chamb = chamb.host_copy()
             PyPICmain = PIC_FDSW.FiniteDifferences_ShortleyWeller_SquareGrid(chamb=chamb, Dh=Dh_beam_field, context=context)
             PyPICobj = PIC_MG.AddTelescopicGrids(pic_main=PyPICmain, f_telescope=f_telescope_beam, target_grid=target_grid_beam,
                                                  N_nodes_discard=N_nodes_discard_beam, N_min_Dh_main=N_min_Dh_main_beam)

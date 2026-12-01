@@ -116,6 +116,12 @@ class polyg_cham_geom_object(object):
         self.Vx, self.Vy, self.Nx, self.Ny, self.L_edg = (
             context.nparray_to_context_array(a) for a in (self.Vx, self.Vy, self.Nx, self.Ny, self.L_edg))
 
+    def host_copy(self):
+        """The same chamber on the CPU (PyPIC builds its matrices on the host)."""
+        chamb = polyg_cham_geom_object(self.dict_chm, flag_non_unif_sey=False, flag_assume_convex=self.flag_assume_convex)
+        chamb.chamb_type = self.chamb_type
+        return chamb
+
     def is_outside(self, x_mp, y_mp):
         return kernels.is_outside(x_mp, y_mp, self.Vx, self.Vy, self.cx, self.cy, self.N_edg, self.flag_assume_convex,
                                   context=self.context)

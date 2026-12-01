@@ -7,7 +7,6 @@ import numpy as np
 from scipy.constants import epsilon_0
 from scipy.constants import e as qe
 import xobjects as xo
-from . import geom_impact_poly_fast_impact as gipfi
 
 na = lambda x: np.array([x])
 
@@ -21,9 +20,7 @@ class space_charge:
 
         print('Start space charge init.')
         if isinstance(context, xo.ContextCupy):
-            # PyPIC builds its matrices on the host
-            chamb = gipfi.polyg_cham_geom_object(chamb.dict_chm, flag_non_unif_sey=False,
-                                                 flag_assume_convex=chamb.flag_assume_convex)
+            chamb = chamb.host_copy()
 
         if PyPICmode == 'FiniteDifferences_ShortleyWeller':
             import PyPIC.FiniteDifferences_ShortleyWeller_SquareGrid as PIC_FDSW

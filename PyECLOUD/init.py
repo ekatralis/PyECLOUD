@@ -132,8 +132,6 @@ def read_input_files_and_init_components(pyecl_input_folder='./', skip_beam=Fals
 
     if cc.use_gpu:
         unsupported = []
-        if cc.chamb_type not in ('polyg', 'polyg_cython'):
-            unsupported.append("chamb_type='%s'" % cc.chamb_type)
         if cc.track_method != 'BorisMultipole':
             unsupported.append("track_method='%s'" % cc.track_method)
         for cloud_par in cloud_par_list:
@@ -141,7 +139,7 @@ def read_input_files_and_init_components(pyecl_input_folder='./', skip_beam=Fals
                 unsupported.append("switch_model=%r" % cloud_par.cc.switch_model)
         if unsupported:
             raise inp_spec.PyECLOUD_ConfigException(
-                "GPU mode supports polygonal chambers, track_method='BorisMultipole' and "
+                "GPU mode supports track_method='BorisMultipole' and "
                 "switch_model='ECLOUD' or 'perfect_absorber'; got " + ', '.join(unsupported))
 
     # Init chamber
@@ -158,7 +156,7 @@ def read_input_files_and_init_components(pyecl_input_folder='./', skip_beam=Fals
     }
 
     if cc.chamb_type == 'ellip':
-        chamb = ellip_cham_geom_object(cc.x_aper, cc.y_aper, flag_verbose_file=cc.flag_verbose_file)
+        chamb = ellip_cham_geom_object(cc.x_aper, cc.y_aper, flag_verbose_file=cc.flag_verbose_file, context=context)
     elif cc.chamb_type in ('polyg', 'polyg_cython'):
         if os.path.isfile(pyecl_input_folder + '/' + cc.filename_chm):
             filename_chm_path = pyecl_input_folder + '/' + cc.filename_chm

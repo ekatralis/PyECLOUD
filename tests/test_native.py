@@ -131,3 +131,39 @@ def test_polygon_classification_and_impact():
     assert_allclose(z, 0.)
     assert_allclose(np.abs(nx), 1.)
     assert_allclose(ny, 0.)
+
+
+def _chamber(kind, **kwargs):
+    from PyECLOUD.geom_impact_ellip import ellip_cham_geom_object
+    from PyECLOUD.geom_impact_rect_fast_impact import rect_cham_geom_object
+
+    if kind == 'ellip':
+        return ellip_cham_geom_object(1., 0.5, flag_verbose_file=False, **kwargs)
+    return rect_cham_geom_object(1., 0.5, flag_non_unif_sey=False, **kwargs)
+
+
+@pytest.mark.parametrize('kind', ['ellip', 'rect'])
+def test_chamber_host_copy(kind):
+    import xobjects as xo
+
+    copy = _chamber(kind).host_copy()
+    assert copy.chamb_type == kind
+    assert isinstance(copy.context, xo.ContextCpu)
+
+
+@pytest.mark.parametrize('kind', ['ellip', 'rect'])
+def test_chamber_impact_on_gpu(kind):
+    pytest.importorskip('cupy')
+    import xobjects as xo
+
+    context = xo.ContextCupy()
+    rng = np.random.default_rng(1)
+    angle = rng.uniform(0, 2 * np.pi, 100)
+    x_in, y_in = 0.3 * np.cos(angle), 0.2 * np.sin(angle)
+    x_out, y_out = 1.5 * np.cos(angle), 0.8 * np.sin(angle)
+    z = np.zeros(100)
+    cpu = _chamber(kind).impact_point_and_normal(x_in, y_in, z, x_out, y_out, z)
+    gpu = _chamber(kind, context=context).impact_point_and_normal(
+        *map(context.nparray_to_context_array, (x_in, y_in, z, x_out, y_out, z)))
+    for a, b in zip(cpu[:5], gpu[:5]):
+        assert_allclose(context.nparray_from_context_array(b), a, rtol=1e-12, atol=1e-14)

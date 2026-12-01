@@ -3,12 +3,12 @@
 # Copyright (c) CERN, 2011.                   #
 # ########################################### #
 
-
-from numpy import sum, sqrt, arctan2, sin, cos, isnan, pi
+from numpy import pi
+import xobjects as xo
 
 
 class ellip_cham_geom_object:
-    def __init__(self, x_aper, y_aper, flag_verbose_file=True):
+    def __init__(self, x_aper, y_aper, flag_verbose_file=True, context=xo.context_default):
 
         print('Elliptic chamber')
 
@@ -24,6 +24,11 @@ class ellip_cham_geom_object:
         self.chamb_type = 'ellip'
 
         self.flag_verbose_file = flag_verbose_file
+        self.context = context
+
+    def host_copy(self):
+        """The same chamber on the CPU (PyPIC builds its matrices on the host)."""
+        return ellip_cham_geom_object(self.x_aper, self.y_aper, flag_verbose_file=self.flag_verbose_file)
 
     def is_outside(self, x_mp, y_mp):
         return (((x_mp / self.x_aper)**2 + (y_mp / self.y_aper)**2) >= 1)
@@ -33,6 +38,8 @@ class ellip_cham_geom_object:
 
     def impact_point_and_normal(self, x_in, y_in, z_in, x_out, y_out, z_out, resc_fac=0.99, flag_robust=True):
 
+        xp = self.context.nplike_lib
+        to_host = self.context.nparray_from_context_array
         self.N_mp_impact = self.N_mp_impact + len(x_in)
 
         a = self.x_aper
@@ -46,7 +53,7 @@ class ellip_cham_geom_object:
         x_in__x_out = x_in * x_out
 
         t0 = (a**2 * y_insq - a**2 * y_in__y_out + \
-              sqrt(a**4 * b**2 * y_insq - 2 * a**4 * b**2 * y_in__y_out \
+              xp.sqrt(a**4 * b**2 * y_insq - 2 * a**4 * b**2 * y_in__y_out \
                    + a**4 * b**2 * y_outsq +  \
                    a**2 * b**4 * x_insq - 2 * a**2 * b**4 * x_in__x_out +  \
                    a**2 * b**4 * x_outsq - a**2 * b**2 * x_insq * \
@@ -57,12 +64,12 @@ class ellip_cham_geom_object:
                                      2 * b**2 * x_in__x_out + b**2 * x_outsq)
 
         # Handle pathological cases
-        mask_nan = isnan(t0)
-        if sum(mask_nan) > 0:
+        mask_nan = xp.isnan(t0)
+        if mask_nan.any():
             t0[mask_nan] = 0.
             if self.flag_verbose_file:
-                x_nan = x_in[mask_nan]
-                y_nan = y_in[mask_nan]
+                x_nan = to_host(x_in[mask_nan])
+                y_nan = to_host(y_in[mask_nan])
                 fbckt = open('bcktr_errors.txt', 'a')
                 for ii_bk in range(len(y_nan)):
                     fbckt.write('%e\t%e\tnan\n'%(x_nan[ii_bk], y_nan[ii_bk]))
@@ -75,7 +82,7 @@ class ellip_cham_geom_object:
         flag_ident = (((x_in - x_out) * (x_in - x_out) + (y_in - y_out) * (y_in - y_out)) / (x_out * x_out + y_out * y_out)) < 1e-8
         t0[flag_ident] = 0
 
-        if sum(abs(t0.imag)) > 0:
+        if xp.any(t0.imag != 0):
             print('imag detected')
             raise ValueError('Backtracking: complex t0!!!!')
 
@@ -87,9 +94,9 @@ class ellip_cham_geom_object:
             flag_impact = (((x_int / a)**2 + (y_int / b)**2) > 1)
 
             if flag_impact.any():
-                self.N_mp_corrected = self.N_mp_corrected + sum(flag_impact)
+                self.N_mp_corrected = self.N_mp_corrected + int(xp.count_nonzero(flag_impact))
                 ntrials = 10
-                while (sum(flag_impact) > 0 and ntrials > 0):
+                while (flag_impact.any() and ntrials > 0):
                     t0[flag_impact] = 0.9 * t0[flag_impact]
                     x_int = t0 * x_out + (1 - t0) * x_in
                     y_int = t0 * y_out + (1 - t0) * y_in
@@ -99,7 +106,7 @@ class ellip_cham_geom_object:
                     ntrials = ntrials - 1
 
             flag_impact = (((x_int / a)**2 + (y_int / b)**2) >= 1)
-            if sum(flag_impact) > 0:
+            if flag_impact.any():
 
                 x_int_pat = x_int[flag_impact]
                 y_int_pat = y_int[flag_impact]
@@ -107,14 +114,14 @@ class ellip_cham_geom_object:
                 if self.flag_verbose_file:
                     fbckt = open('bcktr_errors.txt', 'a')
                     for ii_bk in range(len(x_int_pat)):
-                        fbckt.write('%e\t%e\n'%(x_int_pat[ii_bk], y_int_pat[ii_bk]))
+                        fbckt.write('%e\t%e\n'%(float(x_int_pat[ii_bk]), float(y_int_pat[ii_bk])))
 
                     fbckt.close()
 
                 x_pr = x_int_pat / a
                 y_pr = y_int_pat / b
 
-                r_pr = sqrt(x_pr**2 + y_pr**2)
+                r_pr = xp.sqrt(x_pr**2 + y_pr**2)
 
                 x_pr = 0.99 * x_pr / r_pr
                 y_pr = 0.99 * y_pr / r_pr
@@ -123,14 +130,14 @@ class ellip_cham_geom_object:
                 y_int[flag_impact] = y_pr * b
 
             flag_impact = (((x_int / a)**2 + (y_int / b)**2) >= 1)
-            if sum(flag_impact) > 0:
+            if flag_impact.any():
                 print('err inside')
                 raise ValueError('Outside after backtracking!!!!')
 
-        par_cross = arctan2(a * y_int, b * x_int)
+        par_cross = xp.arctan2(a * y_int, b * x_int)
 
-        Dx = -a * sin(par_cross)
-        Dy = b * cos(par_cross)
+        Dx = -a * xp.sin(par_cross)
+        Dy = b * xp.cos(par_cross)
 
         Nx = -Dy
         Ny = Dx
@@ -140,7 +147,7 @@ class ellip_cham_geom_object:
         Nx[neg_flag] = -Nx[neg_flag]
         Ny[neg_flag] = -Ny[neg_flag]
 
-        nor = sqrt(Nx * Nx + Ny * Ny)
+        nor = xp.sqrt(Nx * Nx + Ny * Ny)
 
         Nx = Nx / nor
         Ny = Ny / nor
