@@ -2,6 +2,7 @@ import argparse
 import os
 import numpy as np
 import matplotlib.pyplot as plt
+import xobjects as xo
 from PyECLOUD import sec_emission_model_ECLOUD as ECL
 from PyECLOUD import mystyle as ms
 from scipy.constants import e as qe
@@ -10,6 +11,9 @@ parser = argparse.ArgumentParser()
 parser.add_argument('-o', help='Path where to save the figures')
 parser.add_argument('--noshow', action='store_true')
 args = parser.parse_args()
+
+# PYECL_USE_GPU=1 runs the modules on the GPU, as in the simulations
+context = xo.ContextCupy() if os.environ.get('PYECL_USE_GPU') == '1' else xo.context_default
 
 plt.close('all')
 ms.mystyle(12)
@@ -33,7 +37,7 @@ def del_true_ECLOUD(energy, cos_theta, del_max, s=1.35, E_max=332.):
 switch = 0
 sey_mod = ECL.SEY_model_ECLOUD(Emax=332., del_max=del_max, R0=0.7, E_th=35., mufit=1.6636, secondary_angle_distribution='cosine_3D',
                                sigmafit=1.0828, switch_no_increase_energy=switch, thresh_low_energy=1.,
-                               flag_costheta_delta_scale=True, flag_costheta_Emax_shift=True)
+                               flag_costheta_delta_scale=True, flag_costheta_Emax_shift=True, context=context)
 
 
 def extract_sey_curves(n_rep, E_impact_eV_test, cos_theta_test, charge, mass):
@@ -47,7 +51,7 @@ def extract_sey_curves(n_rep, E_impact_eV_test, cos_theta_test, charge, mass):
         print(('%d/%d' % (i_ct + 1, len(cos_theta_test))))
         for i_ene, Ene in enumerate(E_impact_eV_test):
 
-            nel_impact = np.ones(n_rep)
+            nel_impact = context.nplike_lib.ones(n_rep)
             # Assuming normal is along x
             v_mod = np.sqrt(2 * Ene * qe / mass) * np.ones_like(nel_impact)
             vx = v_mod * ct
@@ -62,18 +66,19 @@ def extract_sey_curves(n_rep, E_impact_eV_test, cos_theta_test, charge, mass):
                     vy_impact=vy * np.ones_like(nel_impact),
                     vz_impact=nel_impact * 0,
                     Norm_x=np.ones_like(nel_impact), Norm_y=np.zeros_like(nel_impact),
-                    i_found=np.int_(np.ones_like(nel_impact)),
+                    i_found=np.ones_like(nel_impact, dtype=int),
                     v_impact_n=vx * np.ones_like(nel_impact),
                     E_impact_eV=Ene * np.ones_like(nel_impact),
                     costheta_impact=ct * np.ones_like(nel_impact),
                     nel_mp_th=1,
                     flag_seg=True)
+            assert isinstance(nel_emit_tot_events, context.nplike_array_type)
 
             for etype in list(sey_mod.event_types.keys()):
                 etype_name = sey_mod.event_types[etype]
                 thisdelta = deltas[etype_name]
-                thisdelta[i_ct, i_ene] = np.sum(
-                    nel_emit_tot_events[event_type == etype]) / np.sum(nel_impact)
+                thisdelta[i_ct, i_ene] = float(np.sum(
+                    nel_emit_tot_events[event_type == etype]) / np.sum(nel_impact))
                 deltas[etype_name] = thisdelta
 
     print('Done extracting SEY curves.')

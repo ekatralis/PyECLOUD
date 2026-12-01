@@ -2,6 +2,7 @@ import argparse
 import os
 import numpy as np
 import matplotlib.pyplot as plt
+import xobjects as xo
 from PyECLOUD import sec_emission_model_ECLOUD as ECL
 from PyECLOUD import mystyle as ms
 from PyECLOUD.impact_management_class import impact_management
@@ -13,6 +14,9 @@ parser.add_argument('-o', help='Path where to save the figures')
 parser.add_argument('--noshow', action='store_true')
 args = parser.parse_args()
 
+# PYECL_USE_GPU=1 runs the modules on the GPU, as in the simulations
+context = xo.ContextCupy() if os.environ.get('PYECL_USE_GPU') == '1' else xo.context_default
+
 
 plt.close('all')
 ms.mystyle(12)
@@ -23,12 +27,12 @@ me = 9.10938356e-31
 switch = 2
 
 sey_mod = ECL.SEY_model_ECLOUD(Emax=332., del_max=1.8848, R0=0.7, E_th=35., mufit=1.6636, secondary_angle_distribution='cosine_3D',
-                               sigmafit=1.0828, switch_no_increase_energy=switch, thresh_low_energy=1.)
+                               sigmafit=1.0828, switch_no_increase_energy=switch, thresh_low_energy=1., context=context)
 
-chamb = ellip_cham_geom_object(1., 1., flag_verbose_file=False)
+chamb = ellip_cham_geom_object(1., 1., flag_verbose_file=False, context=context)
 impact_management_object = impact_management(chamb=chamb, sey_mod=sey_mod, Dx_hist=.1, scrub_en_th=25.,
                                              Nbin_En_hist=100, En_hist_max=3000, flag_seg=False,
-                                             cos_angle_width=0.05, flag_cos_angle_hist=True)
+                                             cos_angle_width=0.05, flag_cos_angle_hist=True, context=context)
 
 
 cos_theta_test = np.linspace(0., 1., 10)

@@ -2,12 +2,14 @@
 import sys
 import os
 import argparse
+import types
 
 from scipy.constants import c, e, m_e
 import matplotlib.pyplot as plt
 import numpy as np
 import scipy.integrate as integrate
 import scipy.stats as stats
+import xobjects as xo
 
 # if '../../' not in sys.path:
 #     sys.path.append('../../')
@@ -21,6 +23,10 @@ from PyECLOUD import mystyle as ms
 
 plt.close('all')
 ms.mystyle()
+
+# PYECL_USE_GPU=1 runs the modules on the GPU, as in the simulations
+context = xo.ContextCupy() if os.environ.get('PYECL_USE_GPU') == '1' else xo.context_default
+to_np = context.nparray_from_context_array
 
 ANGLE_DIST = 'cosine_3D'
 parser = argparse.ArgumentParser()
@@ -61,7 +67,13 @@ refl_frac = 20e-2
 
 def init_mp(N_mp_max, chamb):
     nel_mp_ref = 1
-    return MP_system.MP_system(N_mp_max, nel_mp_ref, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, chamb)
+    return MP_system.MP_system(N_mp_max, nel_mp_ref, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, chamb, context=context)
+
+
+def on_host(MP_e):
+    """The generated MPs as numpy arrays, checking that they were generated on the context."""
+    assert isinstance(MP_e.x_mp, context.nplike_array_type)
+    return types.SimpleNamespace(**{k: to_np(getattr(MP_e, k)) for k in ('x_mp', 'y_mp', 'vx_mp', 'vy_mp', 'vz_mp')})
 
 # Reasonable mu, sigma values for different energy distributions
 if args.energy_dist == 'lorentz':
@@ -87,18 +99,19 @@ def test_model_1():
     alimit = 0.05
     # Circular chamber with radius 1
     radius = 1.
-    chamb_elip = geom_impact_ellip.ellip_cham_geom_object(radius, radius)
+    chamb_elip = geom_impact_ellip.ellip_cham_geom_object(radius, radius, context=context)
 
     # Photoemission object
     phem_elip = gen_photoemission_class.photoemission(
         'unif_no_file', k_pe_st, refl_frac, sig, mu, alimit, 0.99, 0, 1.01, chamb_elip, 0.995,
-        args.energy_dist, ANGLE_DIST, None, False)
+        args.energy_dist, ANGLE_DIST, None, False, context=context)
 
     # 1e6 number of MPs
     N_mp_max = int(1e6)
 
     MP_e = init_mp(N_mp_max, chamb_elip)
     phem_elip.generate(MP_e, 1 / c * N_mp_max, 1)
+    MP_e = on_host(MP_e)
 
     xx, yy = MP_e.x_mp, MP_e.y_mp
 
@@ -170,7 +183,7 @@ def test_model_2():
     # Generate a sinusoidal-squared distribution on a square chamber.
     # This also tests the rectangular chamber module
     chamber_width = 1.
-    chamb_rect = girfi.rect_cham_geom_object(chamber_width, chamber_width, False)
+    chamb_rect = girfi.rect_cham_geom_object(chamber_width, chamber_width, False, context=context)
     N_mp_max = int(1e6)
 
     n_dist = int(1e3)
@@ -183,17 +196,18 @@ def test_model_2():
     }
 
     phem_rect = gen_photoemission_class.photoemission_from_file(
-        dist_dict, chamb_rect, 0.99, args.energy_dist, sig, mu, k_pe_st, 1.01 * np.sqrt(2), ANGLE_DIST, None, None)
+        dist_dict, chamb_rect, 0.99, args.energy_dist, sig, mu, k_pe_st, 1.01 * np.sqrt(2), ANGLE_DIST, None, None, context=context)
 
     MP_e = init_mp(N_mp_max, chamb_rect)
     phem_rect.generate(MP_e, 1 / c * N_mp_max, 1)
+    MP_e = on_host(MP_e)
 
     sp = plt.subplot(2, 2, 1)
     sp.grid(True)
     sp.set_xlabel('X dimension')
     sp.set_ylabel('Y dimension')
     sp.set_title('Positions of %.1e new MPs' % len(MP_e.x_mp))
-    sp.plot(chamb_rect.Vx, chamb_rect.Vy)
+    sp.plot(to_np(chamb_rect.Vx), to_np(chamb_rect.Vy))
     sp.plot(MP_e.x_mp, MP_e.y_mp, ls='None', marker='.')
 
     angles_generated = np.arctan2(MP_e.y_mp, MP_e.x_mp)
@@ -251,7 +265,7 @@ def test_model_2():
         raise ValueError('Vertexes of the two chambers are not compatible!')
 
     phem_segment = gen_photoemission_class.photoemission_per_segment(
-        chamb_phem, args.energy_dist, sig, mu, k_pe_st, ANGLE_DIST, None, None)
+        chamb_phem, args.energy_dist, sig, mu, k_pe_st, ANGLE_DIST, None, None, context=context)
 
     sp = plt.subplot(2, 2, 3)
     sp.grid(True)
@@ -260,12 +274,13 @@ def test_model_2():
     sp.set_title('Chamber vertexes')
     sp.set_ylim(-1.1, 1.1)
     sp.set_xlim(-1.1, 1.1)
-    sp.plot(chamb_rect.Vx, chamb_rect.Vy, lw=3, marker='o', label='Rect')
+    sp.plot(to_np(chamb_rect.Vx), to_np(chamb_rect.Vy), lw=3, marker='o', label='Rect')
     sp.plot(chamb_phem.Vx, chamb_phem.Vy, ls='None', marker='.', label='Photoem.')
     sp.legend(title='Chamber', loc='best')
 
     MP_e = init_mp(N_mp_max, chamb_rect)
     phem_segment.generate(MP_e, 1 / c * N_mp_max, 1)
+    MP_e = on_host(MP_e)
 
     sp = plt.subplot(2, 2, 4)
     sp.grid(True)
@@ -294,24 +309,27 @@ def test_model_3():
 
     my_chamb_dict['phem_cdf'] = np.round(np.cumsum(arr([0.1, 0.1, 0.1, 0.1, 0.3, 0.1, 0.1, 0.1])), 3)
 
-    chamb_seg = gipfi.polyg_cham_geom_object(my_chamb_dict, False, flag_assume_convex=False, flag_verbose_stdout=True)
+    chamb_seg = gipfi.polyg_cham_geom_object(my_chamb_dict, False, flag_assume_convex=False, flag_verbose_stdout=True,
+                                           context=context)
     chamb_photo_seg = gipfi.polyg_cham_photoemission(my_chamb_dict)
 
     phem_seg = gen_photoemission_class.photoemission_per_segment(
-        chamb_photo_seg, args.energy_dist, sig, mu, k_pe_st, ANGLE_DIST)
+        chamb_photo_seg, args.energy_dist, sig, mu, k_pe_st, ANGLE_DIST, context=context)
     N_mp_max = int(1e3)
 
     MP_e = init_mp(N_mp_max, chamb_seg)
     phem_seg.generate(MP_e, 1 / c * N_mp_max, 1)
+    MP_e = on_host(MP_e)
 
     sp = plt.subplot(2, 2, 1)
     sp.grid(True)
     sp.set_xlabel('x')
     sp.set_ylabel('y')
     sp.set_title('Positions of %.1e new MPs' % N_mp_max)
-    sp.plot(chamb_seg.Vx, chamb_seg.Vy)
-    sp.set_xlim(1.1 * np.min(chamb_seg.Vx), 1.1 * np.max(chamb_seg.Vx))
-    sp.set_ylim(1.1 * np.min(chamb_seg.Vy), 1.1 * np.max(chamb_seg.Vy))
+    Vx, Vy = to_np(chamb_seg.Vx), to_np(chamb_seg.Vy)
+    sp.plot(Vx, Vy)
+    sp.set_xlim(1.1 * np.min(Vx), 1.1 * np.max(Vx))
+    sp.set_ylim(1.1 * np.min(Vy), 1.1 * np.max(Vy))
     sp.plot(MP_e.x_mp, MP_e.y_mp, '.')
 
 # Call tests

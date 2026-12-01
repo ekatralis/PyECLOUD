@@ -5,6 +5,7 @@ import math
 import matplotlib.pyplot as plt
 import numpy as np
 import argparse
+import xobjects as xo
 
 # if '../../' not in sys.path:
 #     sys.path.append('../../')
@@ -20,13 +21,17 @@ parser.add_argument('-o', help='Path where to save the figure')
 parser.add_argument('--noshow', help='Do not make a plot', action='store_true')
 args = parser.parse_args()
 
+# PYECL_USE_GPU=1 runs the modules on the GPU, as in the simulations
+context = xo.ContextCupy() if os.environ.get('PYECL_USE_GPU') == '1' else xo.context_default
+to_ctx, to_np = context.nparray_to_context_array, context.nparray_from_context_array
+
 ms.mystyle(12)
 plt.close('all')
 
 Dt = 5e-13
 N_steps = 1
 
-chamb = ellip_cham_geom_object(3., 3.)
+chamb = ellip_cham_geom_object(3., 3., context=context)
 N_mp_max = 1e4
 nel_mp_ref_0 = -1
 fact_split = -1
@@ -74,11 +79,12 @@ for angle_ctr, angle in enumerate(angles):
             B_skew = None
         #print title, B_multip, B_skew
 
-        pusher = dbu.pusher_Boris_multipole(Dt, B_multip=B_multip, N_sub_steps=1, B_skew=B_skew)
+        pusher = dbu.pusher_Boris_multipole(Dt, B_multip=B_multip, N_sub_steps=1, B_skew=B_skew, context=context)
 
         MP_eB = MPs.MP_system(N_mp_max, nel_mp_ref_0, fact_split, fact_clean,
                               N_mp_regen_low, N_mp_regen, N_mp_after_regen,
-                              Dx_hist, Nx_regen, Ny_regen, Nvx_regen, Nvy_regen, Nvz_regen, regen_hist_cut, chamb)
+                              Dx_hist, Nx_regen, Ny_regen, Nvx_regen, Nvy_regen, Nvz_regen, regen_hist_cut, chamb,
+                              context=context)
 
         x_mpB, y_mpB = np.meshgrid(xx_raw, xx_raw)
         x_mpB = x_mpB.flatten()
@@ -89,23 +95,24 @@ for angle_ctr, angle in enumerate(angles):
         vy_mpB = np.zeros_like(x_mpB)
         vz_mpB = np.ones_like(x_mpB) * 1e5
 
-        MP_eB.x_mp = x_mpB.copy()
-        MP_eB.y_mp = y_mpB.copy()
-        MP_eB.z_mp = z_mpB.copy()
+        MP_eB.x_mp = to_ctx(x_mpB.copy())
+        MP_eB.y_mp = to_ctx(y_mpB.copy())
+        MP_eB.z_mp = to_ctx(z_mpB.copy())
 
-        MP_eB.vx_mp = vx_mpB.copy()
-        MP_eB.vy_mp = vy_mpB.copy()
-        MP_eB.vz_mp = vz_mpB.copy()
+        MP_eB.vx_mp = to_ctx(vx_mpB.copy())
+        MP_eB.vy_mp = to_ctx(vy_mpB.copy())
+        MP_eB.vz_mp = to_ctx(vz_mpB.copy())
 
         MP_eB.N_mp = N_mp
 
-        Ex_n = np.zeros_like(x_mpB)
-        Ey_n = np.zeros_like(x_mpB)
+        Ex_n = context.zeros(N_mp)
+        Ey_n = context.zeros(N_mp)
 
         MP_eB = pusher.step(MP_eB, Ex_n[0:N_mp], Ey_n[0:N_mp])
 
-        del_vx = (MP_eB.vx_mp - vx_mpB)
-        del_vy = (MP_eB.vy_mp - vy_mpB)
+        assert isinstance(MP_eB.vx_mp, context.nplike_array_type)
+        del_vx = (to_np(MP_eB.vx_mp) - vx_mpB)
+        del_vy = (to_np(MP_eB.vy_mp) - vy_mpB)
 
         #by = -vz_mpB * m_e * del_vx / Dt / (-q_e)
         #bx = vz_mpB * m_e * del_vy / Dt / (-q_e)
