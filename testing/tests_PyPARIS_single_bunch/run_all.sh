@@ -17,16 +17,16 @@ cleanup_generated() {
 
 run_and_check() {
     local simulation_script="$1"
-    local output_dir="outputs/${simulation_script%.sh}"
-    echo "Running $simulation_script"
+    local output_dir="$outputs/${simulation_script%.sh}"
+    echo "Running $simulation_script ($PYECL_TEST_CHAMBER chamber)"
 
     if bash "$simulation_script"; then
         if ! python 001_check_output.py --output-dir "$output_dir"; then
-            echo "Output check failed after $simulation_script" | tee -a "$failed_file"
+            echo "Output check failed after $simulation_script ($PYECL_TEST_CHAMBER chamber)" | tee -a "$failed_file"
             failed=1
         fi
     else
-        echo "Simulation failed: $simulation_script (exit $?)" | tee -a "$failed_file"
+        echo "Simulation failed: $simulation_script ($PYECL_TEST_CHAMBER chamber, exit $?)" | tee -a "$failed_file"
         failed=1
     fi
 
@@ -34,11 +34,17 @@ run_and_check() {
     cleanup_generated
 }
 
-# Remove stale simulation files before starting, then run each mode in turn.
+# Remove stale simulation files before starting, then run each mode in turn, with the rect
+# chamber and the FFT solver, then with a round chamber and a finite-difference solver
 cleanup_generated
-run_and_check 000a_serial_run_sim_with_eclouds.sh
-run_and_check 000b_multiproc_run_sim_with_eclouds.sh
-run_and_check 000c_mpi_run_sim_with_eclouds.sh
+for PYECL_TEST_CHAMBER in rect round; do
+    export PYECL_TEST_CHAMBER
+    outputs=outputs
+    if [ "$PYECL_TEST_CHAMBER" = round ]; then outputs=outputs_round; fi
+    run_and_check 000a_serial_run_sim_with_eclouds.sh
+    run_and_check 000b_multiproc_run_sim_with_eclouds.sh
+    run_and_check 000c_mpi_run_sim_with_eclouds.sh
+done
 
 if [ "$failed" -ne 0 ]; then
     echo "One or more runs failed; see $failed_file"

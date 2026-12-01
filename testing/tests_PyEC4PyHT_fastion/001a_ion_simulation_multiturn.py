@@ -1,7 +1,12 @@
+import os
 import time
 import numpy as np
 from scipy.constants import c, e, m_p
 import pickle
+
+# PYECL_TEST_CHAMBER=round: round chamber with a finite-difference solver instead of the
+# rect chamber with the FFT solver
+ROUND = os.environ.get('PYECL_TEST_CHAMBER') == 'round'
 from PyHEADTAIL.particles.slicing import UniformBinSlicer
 
 print('Start initialization')
@@ -99,6 +104,9 @@ y_aper = 20 * sigma_y
 Dh_x = x_aper / 125.
 Dh_y = y_aper / 125.
 Dh_sc = [Dh_x, Dh_y]
+PyPICmode = 'FFT_OpenBoundary'
+if ROUND:
+    chamb_type, y_aper, Dh_sc, PyPICmode = 'ellip', x_aper, Dh_x, 'FiniteDifferences_ShortleyWeller'
 
 
 # find bunch slots and make bunch spacing wide slicer
@@ -117,7 +125,7 @@ bunch_slicer.add_statistics(sliceset=bunch_slices, beam=beam, statistics=True)
 
 # define a beam monitor
 from PyHEADTAIL.monitors.monitors import SliceMonitor
-beam_monitor = SliceMonitor(filename='bunch_evolution_A%d_%db_%dips_%dturns_%.2fnTorr'%(A, n_bunches, n_segments, n_turns, P_nTorr),
+beam_monitor = SliceMonitor(filename=('round_' if ROUND else '') + 'bunch_evolution_A%d_%db_%dips_%dturns_%.2fnTorr'%(A, n_bunches, n_segments, n_turns, P_nTorr),
                             n_steps=n_turns + 1, slicer=bunch_slicer, write_buffer_every=5)
 
 
@@ -125,7 +133,7 @@ beam_monitor = SliceMonitor(filename='bunch_evolution_A%d_%db_%dips_%dturns_%.2f
 import PyECLOUD.PyEC4PyHT as PyEC4PyHT
 ecloud_sk = PyEC4PyHT.Ecloud(L_ecloud=machine.circumference / n_segments, slicer=bunch_slicer,
                              Dt_ref=Dt_ref, pyecl_input_folder='./pyecloud_config', beam_monitor=None,
-                             chamb_type=chamb_type, PyPICmode='FFT_OpenBoundary',
+                             chamb_type=chamb_type, PyPICmode=PyPICmode,
                              x_aper=x_aper, y_aper=y_aper,
                              filename_chm=filename_chm, Dh_sc=Dh_sc,
                              init_unif_edens_flag=init_unif_edens_flag,
@@ -142,7 +150,7 @@ ecloud_sk = PyEC4PyHT.Ecloud(L_ecloud=machine.circumference / n_segments, slicer
 
 
 #print grid size
-nx, ny = ecloud_sk.spacech_ele.PyPICobj.nx, ecloud_sk.spacech_ele.PyPICobj.ny
+nx, ny = ecloud_sk.spacech_ele.PyPICobj.Nxg, ecloud_sk.spacech_ele.PyPICobj.Nyg
 print(('nx = %d, ny = %d'%(nx, ny)))
 
 

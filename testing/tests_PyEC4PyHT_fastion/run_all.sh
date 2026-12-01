@@ -12,17 +12,20 @@ fi
 failed_tests="outputs/failed_tests.txt"
 : > "$failed_tests"
 
-for test in \
-    000a_ion_simulation \
-    000b_plot_bunch_evolution \
-    001a_ion_simulation_multiturn \
-    001b_plot_turn_evolution
-do
-    mkdir -p "outputs/$test"
-    echo "Running $test.py"
-    if ! python "$test.py"; then
-        printf '%s\n' "$test.py" >> "$failed_tests"
-    fi
+# With the rect chamber and the FFT solver, then with a round chamber and a finite-difference
+# solver (outputs in outputs_round)
+for chamber in rect round; do
+    for test in \
+        000a_ion_simulation \
+        000b_plot_bunch_evolution \
+        001a_ion_simulation_multiturn \
+        001b_plot_turn_evolution
+    do
+        echo "Running $test.py ($chamber chamber)"
+        if ! PYECL_TEST_CHAMBER=$chamber python "$test.py"; then
+            printf '%s\n' "$test.py ($chamber chamber)" >> "$failed_tests"
+        fi
+    done
 done
 
 if [ -s "$failed_tests" ]; then

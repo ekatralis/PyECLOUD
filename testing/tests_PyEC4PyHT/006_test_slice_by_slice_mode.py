@@ -1,10 +1,13 @@
 import sys, os
+# PYECL_TEST_CHAMBER=round: round chamber with a finite-difference solver instead of the
+# rect chamber with the FFT solver
+ROUND = os.environ.get('PYECL_TEST_CHAMBER') == 'round'
 
 
 import numpy as np
 import pylab as pl
 
-OUTPUT_DIR = os.path.join(os.path.dirname(__file__), 'outputs', os.path.splitext(os.path.basename(__file__))[0])
+OUTPUT_DIR = os.path.join(os.path.dirname(__file__), 'outputs_round' if ROUND else 'outputs', os.path.splitext(os.path.basename(__file__))[0])
 os.makedirs(OUTPUT_DIR, exist_ok=True)
 
 def save_open_figures():
@@ -61,6 +64,8 @@ sigma_y = np.sqrt(inj_optics['beta_y'] * epsn_y / machine.betagamma)
 # define apertures and Dh_sc to simulate headtail conditions
 x_aper = 20 * sigma_x
 y_aper = 20 * sigma_y
+if ROUND:
+    y_aper = x_aper
 Dh_sc = 2 * x_aper / 128 / 2
 
 # ecloud
@@ -81,7 +86,7 @@ for ele in machine.one_turn_map:
 	new_one_turn_map.append(ele)
 	if ele in machine.transverse_map:
 		new_ecloud = PyEC4PyHT.Ecloud(L_ecloud=machine.circumference / N_kicks, slicer=None,
-                                Dt_ref=25e-12, pyecl_input_folder='./drift_sim',
+                                Dt_ref=25e-12, pyecl_input_folder='./drift_sim_round' if ROUND else './drift_sim',
                                 x_aper=x_aper, y_aper=y_aper, Dh_sc=Dh_sc,
                                 init_unif_edens_flag=init_unif_edens_flag,
                                 init_unif_edens=init_unif_edens,

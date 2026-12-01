@@ -1,8 +1,11 @@
 
 import os
+# PYECL_TEST_CHAMBER=round: round chamber with a finite-difference solver instead of the
+# rect chamber with the FFT solver
+ROUND = os.environ.get('PYECL_TEST_CHAMBER') == 'round'
 import pylab as pl
 
-OUTPUT_DIR = os.path.join(os.path.dirname(__file__), 'outputs', os.path.splitext(os.path.basename(__file__))[0])
+OUTPUT_DIR = os.path.join(os.path.dirname(__file__), 'outputs_round' if ROUND else 'outputs', os.path.splitext(os.path.basename(__file__))[0])
 os.makedirs(OUTPUT_DIR, exist_ok=True)
 
 def save_open_figures():
@@ -14,7 +17,7 @@ import PyECLOUD.myfilemanager as mfm
 import pickle
 
 
-pyhdtl = mfm.monitorh5_to_dict('bunch_evolution_A44_156b_260ips_1turns_20.00nTorr.h5',
+pyhdtl = mfm.monitorh5_to_dict(('round_' if ROUND else '') + 'bunch_evolution_A44_156b_260ips_1turns_20.00nTorr.h5',
         key='Slices')
 
 # lattice_file = 'CLIC_DR_n260_optics.pkl'
