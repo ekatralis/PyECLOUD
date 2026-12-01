@@ -137,10 +137,13 @@ def read_input_files_and_init_components(pyecl_input_folder='./', skip_beam=Fals
         for cloud_par in cloud_par_list:
             if cloud_par.cc.switch_model not in (0, 'ECLOUD', 'perfect_absorber'):
                 unsupported.append("switch_model=%r" % cloud_par.cc.switch_model)
+        if cc.PyPICmode.startswith('FFT'):
+            unsupported.append("PyPICmode='%s'" % cc.PyPICmode)
         if unsupported:
             raise inp_spec.PyECLOUD_ConfigException(
-                "GPU mode supports track_method='BorisMultipole' and "
-                "switch_model='ECLOUD' or 'perfect_absorber'; got " + ', '.join(unsupported))
+                "GPU mode supports track_method='BorisMultipole', "
+                "switch_model='ECLOUD' or 'perfect_absorber' and the finite-difference "
+                "PyPICmodes; got " + ', '.join(unsupported))
 
     # Init chamber
     flag_non_unif_sey = False
