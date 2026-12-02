@@ -6,7 +6,6 @@
 
 import scipy.io as sio
 import numpy as np
-import xobjects as xo
 import os
 from ._git import get_git_info
 from ._version import __version__
@@ -118,9 +117,6 @@ class pyecloud_saver:
 
         # Init checkpoint saving
         self._checkpoint_init(checkpoint_DT, checkpoint_folder)
-
-        if isinstance(MP_e.context, xo.ContextCupy) and (self.flag_save_simulation_state or self.flag_save_checkpoint):
-            raise NotImplementedError('Saving the simulation state is not yet supported in GPU mode.')
 
         # Copying main output to safety
         self._copy_main_outp_init(copy_main_outp_DT, copy_main_outp_folder)
