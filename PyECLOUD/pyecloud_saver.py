@@ -1005,7 +1005,7 @@ class pyecloud_saver:
                 self.t_video = np.array(self.t_video)
                 filename_rho = self.folder_outp + '/rho_video/rho_pass%d.mat'%(beamtim.pass_numb - 1)
                 print('Saving %s'%filename_rho)
-                sio.savemat(filename_rho, {'xg_sc': self._to_host(spacech_ele.xg), 'yg_sc': self._to_host(spacech_ele.yg), 't_video': self.t_video, 'rho_video': self.rho_video}, oned_as='row')
+                sio.savemat(filename_rho, {'xg_sc': spacech_ele.xg, 'yg_sc': spacech_ele.yg, 't_video': self.t_video, 'rho_video': self.rho_video}, oned_as='row')
                 print('Done')
                 self.rho_video = []
                 self.t_video = []
@@ -1028,7 +1028,7 @@ class pyecloud_saver:
                 self.t_video_cloud = np.array(self.t_video_cloud)
                 filename_rho = self.folder_outp + 'rho_video_%s/rho_pass%d.mat'%(self.cloud_name, beamtim.pass_numb - 1)
                 print('Saving %s'%filename_rho)
-                sio.savemat(filename_rho, {'xg_sc': self._to_host(spacech_ele.xg), 'yg_sc': self._to_host(spacech_ele.yg), 't_video': self.t_video_cloud, 'rho_video': self.rho_video_cloud}, oned_as='row')
+                sio.savemat(filename_rho, {'xg_sc': spacech_ele.xg, 'yg_sc': spacech_ele.yg, 't_video': self.t_video_cloud, 'rho_video': self.rho_video_cloud}, oned_as='row')
                 print('Done')
                 self.rho_video_cloud = []
                 self.t_video_cloud = []
@@ -1059,7 +1059,7 @@ class pyecloud_saver:
                 self.t_efield_video = np.array(self.t_efield_video)
                 filename_efield = self.folder_outp + '/efield_video/efield_pass%d.mat'%(beamtim.pass_numb - 1)
                 print('Saving %s'%filename_efield)
-                sio.savemat(filename_efield, {'xg_sc': self._to_host(spacech_ele.xg), 'yg_sc': self._to_host(spacech_ele.yg), 't_efield_video': self.t_efield_video,
+                sio.savemat(filename_efield, {'xg_sc': spacech_ele.xg, 'yg_sc': spacech_ele.yg, 't_efield_video': self.t_efield_video,
                                               'efx_video': self.efx_video, 'efy_video': self.efy_video}, oned_as='row')
                 print('Done')
                 self.efx_video = []
