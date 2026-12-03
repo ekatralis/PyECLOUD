@@ -23,7 +23,7 @@ class Simulation(object):
 
         self.pp = SimConfig(param_file)
 
-        self.pyecloud_is_on_gpu = bool(int(os.environ.get('PYECL_USE_GPU', False)))
+        self.pyecloud_is_on_gpu = bool(int(os.environ.get('PYECLOUD_USE_GPU', False)))
 
     def init_all(self, generate_parent_eclouds=True,
             install_clouds=True):

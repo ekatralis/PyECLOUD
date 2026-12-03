@@ -4,9 +4,9 @@ import numpy as np
 from scipy.constants import c, e, m_p
 import pickle
 
-# PYECL_TEST_CHAMBER=round: round chamber with a finite-difference solver instead of the
+# PYECLOUD_TEST_CHAMBER=round: round chamber with a finite-difference solver instead of the
 # rect chamber with the FFT solver
-ROUND = os.environ.get('PYECL_TEST_CHAMBER') == 'round'
+ROUND = os.environ.get('PYECLOUD_TEST_CHAMBER') == 'round'
 
 
 

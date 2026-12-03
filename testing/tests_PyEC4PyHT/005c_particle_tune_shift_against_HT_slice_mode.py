@@ -1,7 +1,7 @@
 import sys, os
-# PYECL_TEST_CHAMBER=round: round chamber with a finite-difference solver instead of the
+# PYECLOUD_TEST_CHAMBER=round: round chamber with a finite-difference solver instead of the
 # rect chamber with the FFT solver
-ROUND = os.environ.get('PYECL_TEST_CHAMBER') == 'round'
+ROUND = os.environ.get('PYECLOUD_TEST_CHAMBER') == 'round'
 
 
 import numpy as np

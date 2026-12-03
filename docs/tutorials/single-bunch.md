@@ -12,9 +12,9 @@ the source checkout as described in the [buildup tutorial](buildup.md). Start
 from the checkout root:
 
 ```bash
-PYECL_SOURCE="$PWD"
+PYECLOUD_SOURCE="$PWD"
 mkdir ../ecloud-single-bunch
-cp -r "$PYECL_SOURCE/PyPARIS_sim_class/examples/001b_simulation_with_eclouds_synchrotron/." ../ecloud-single-bunch/
+cp -r "$PYECLOUD_SOURCE/PyPARIS_sim_class/examples/001b_simulation_with_eclouds_synchrotron/." ../ecloud-single-bunch/
 cd ../ecloud-single-bunch
 ```
 

@@ -24,8 +24,8 @@ from PyECLOUD import mystyle as ms
 plt.close('all')
 ms.mystyle()
 
-# PYECL_USE_GPU=1 runs the modules on the GPU, as in the simulations
-context = xo.ContextCupy() if os.environ.get('PYECL_USE_GPU') == '1' else xo.context_default
+# PYECLOUD_USE_GPU=1 runs the modules on the GPU, as in the simulations
+context = xo.ContextCupy() if os.environ.get('PYECLOUD_USE_GPU') == '1' else xo.context_default
 to_np = context.nparray_from_context_array
 
 ANGLE_DIST = 'cosine_3D'

@@ -45,7 +45,7 @@ for test in \
     007_time_slice_by_slice_mode
 do
     echo "Running $test.py (round chamber)"
-    if ! PYECL_TEST_CHAMBER=round python "$test.py"; then
+    if ! PYECLOUD_TEST_CHAMBER=round python "$test.py"; then
         printf '%s\n' "$test.py (round chamber)" >> "$failed_tests"
     fi
 done

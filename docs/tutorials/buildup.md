@@ -23,11 +23,11 @@ installed release.
 From the checkout root, copy the LHC dipole example into a new working directory:
 
 ```bash
-PYECL_SOURCE="$PWD"
-PYECL_CASE="$PYECL_SOURCE/testing/tests_buildup/LHC_ArcDipReal_450GeV_sey1.70_2.5e11ppb_bl_1.00ns"
+PYECLOUD_SOURCE="$PWD"
+PYECLOUD_CASE="$PYECLOUD_SOURCE/testing/tests_buildup/LHC_ArcDipReal_450GeV_sey1.70_2.5e11ppb_bl_1.00ns"
 mkdir ../ecloud-buildup
-cp "$PYECL_CASE"/*.input ../ecloud-buildup/
-cp "$PYECL_CASE/beam.beam" "$PYECL_CASE/LHC_chm_ver.mat" ../ecloud-buildup/
+cp "$PYECLOUD_CASE"/*.input ../ecloud-buildup/
+cp "$PYECLOUD_CASE/beam.beam" "$PYECLOUD_CASE/LHC_chm_ver.mat" ../ecloud-buildup/
 cd ../ecloud-buildup
 ```
 

@@ -12,8 +12,8 @@ parser.add_argument('-o', help='Path where to save the figures')
 parser.add_argument('--noshow', action='store_true')
 args = parser.parse_args()
 
-# PYECL_USE_GPU=1 runs the ECLOUD model on the GPU, as in the simulations (the low-energy models are CPU-only)
-context = xo.ContextCupy() if os.environ.get('PYECL_USE_GPU') == '1' else xo.context_default
+# PYECLOUD_USE_GPU=1 runs the ECLOUD model on the GPU, as in the simulations (the low-energy models are CPU-only)
+context = xo.ContextCupy() if os.environ.get('PYECLOUD_USE_GPU') == '1' else xo.context_default
 
 E_vect = np.linspace(0., 1000., 20000)
 

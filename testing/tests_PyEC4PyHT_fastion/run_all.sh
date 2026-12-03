@@ -22,7 +22,7 @@ for chamber in rect round; do
         001b_plot_turn_evolution
     do
         echo "Running $test.py ($chamber chamber)"
-        if ! PYECL_TEST_CHAMBER=$chamber python "$test.py"; then
+        if ! PYECLOUD_TEST_CHAMBER=$chamber python "$test.py"; then
             printf '%s\n' "$test.py ($chamber chamber)" >> "$failed_tests"
         fi
     done

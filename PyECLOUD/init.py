@@ -97,7 +97,7 @@ def read_input_files_and_init_components(pyecl_input_folder='./', skip_beam=Fals
 
     # Config object
     cc = mlm.obj_from_dict(config_dict)
-    cc.use_gpu = bool(int(os.environ.get('PYECL_USE_GPU', cc.use_gpu)))
+    cc.use_gpu = bool(int(os.environ.get('PYECLOUD_USE_GPU', cc.use_gpu)))
     context = xo.ContextCupy() if cc.use_gpu else xo.context_default
 
     # Init beam and possibly second beams

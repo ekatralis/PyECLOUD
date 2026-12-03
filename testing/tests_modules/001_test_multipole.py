@@ -21,8 +21,8 @@ parser.add_argument('-o', help='Path where to save the figure')
 parser.add_argument('--noshow', help='Do not make a plot', action='store_true')
 args = parser.parse_args()
 
-# PYECL_USE_GPU=1 runs the modules on the GPU, as in the simulations
-context = xo.ContextCupy() if os.environ.get('PYECL_USE_GPU') == '1' else xo.context_default
+# PYECLOUD_USE_GPU=1 runs the modules on the GPU, as in the simulations
+context = xo.ContextCupy() if os.environ.get('PYECLOUD_USE_GPU') == '1' else xo.context_default
 to_ctx, to_np = context.nparray_to_context_array, context.nparray_from_context_array
 
 ms.mystyle(12)
