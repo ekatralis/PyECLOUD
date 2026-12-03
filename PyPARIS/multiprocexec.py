@@ -153,11 +153,12 @@ if __name__=='__main__':
     import sys
 
     if len(sys.argv)<4:
-        raise ValueError('\n\nSyntax must be:\n\t multiprocexec.py -n N_proc sim_class=module.class [--multiturn] [--mps]\n\n')
+        raise ValueError('\n\nSyntax must be:\n\t multiprocexec.py -n N_proc sim_class=module.class [--multiturn] [--nomps]\n\n')
     if '-n' not in sys.argv[1] or 'sim_class' not in sys.argv[3]:
-        raise ValueError('\n\nSyntax must be:\n\t multiprocexec.py -n N_proc sim_class=module.class [--multiturn] [--mps]\n\n')
+        raise ValueError('\n\nSyntax must be:\n\t multiprocexec.py -n N_proc sim_class=module.class [--multiturn] [--nomps]\n\n')
 
-    if '--mps' in sys.argv:
+    # Processes sharing a GPU run concurrently through CUDA MPS unless --nomps is given
+    if bool(int(os.environ.get('PYECLOUD_USE_GPU', 0))) and '--nomps' not in sys.argv:
         atexit.register(start_mps_daemon())
 
     if '--multiturn' in sys.argv:
