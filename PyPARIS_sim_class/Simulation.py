@@ -13,6 +13,7 @@ from PyPARIS.slicing_tool import merge_particles
 import time
 import pickle
 import h5py
+import xobjects as xo
 
 from PyHEADTAIL.particles.slicing import UniformBinSlicer
 from .sim_config_manager import SimConfig
@@ -404,6 +405,12 @@ class Simulation(object):
                 force_interp_at_substeps_interacting_slices=pp.force_interp_at_substeps_interacting_slices,
             )
             self.parent_eclouds.append(ecloud_quad)
+
+        # The GPUs of the processes (and MPS) are chosen from PYECLOUD_USE_GPU before the eclouds exist
+        if not self.pyecloud_is_on_gpu and any(
+                not isinstance(ee.context, xo.ContextCpu) for ee in self.parent_eclouds):
+            raise ValueError('use_gpu=True in the ecloud input: set PYECLOUD_USE_GPU=1 '
+                             'to run PyPARIS in GPU mode')
 
         if self.ring_of_CPUs.I_am_the_master and pp.enable_arc_dip:
             with open("multigrid_config_dip.txt", "w") as fid:
