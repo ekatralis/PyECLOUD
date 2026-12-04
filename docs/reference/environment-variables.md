@@ -47,6 +47,8 @@ them as well. Some useful ones:
   - Description
 * - `XSUITE_PRINT_MODE`
   - `suppress` silences xobjects messages, such as those printed while compiling kernels.
+* - `XSUITE_FORCE_KERNEL_COMPILATION`
+  - `1` compiles the CPU kernels at run time instead of using those compiled at installation.
 * - `XSUITE_CFFI_KEEP_BUILD_FILES`
   - `1` keeps the generated sources of the CPU kernels, for debugging.
 * - `XSUITE_CUDA_COMPUTE_CAPABILITY`

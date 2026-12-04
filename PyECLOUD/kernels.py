@@ -6,11 +6,15 @@
 """Compiled kernels of PyECLOUD.
 
 The kernels are written once in C (headers/) and compiled by xobjects for the
-context of the simulation (CPU or GPU) on first use. The functions below have
-the interfaces of the Fortran/Cython routines they replace, plus the context.
+context of the simulation (CPU or GPU) on first use. The CPU kernels are also
+compiled at installation, and that module is loaded instead when it matches the
+current sources. The functions below have the interfaces of the Fortran/Cython
+routines they replace, plus the context.
 """
 
+import hashlib
 from pathlib import Path
+import sysconfig
 
 import xobjects as xo
 
@@ -155,10 +159,34 @@ _kernels = {
 }
 
 
+def prebuilt_module_name():
+    """Name of the CPU kernel module compiled at installation. It contains a hash of the
+    sources, the kernel signatures and the xobjects version, so a stale module is never loaded."""
+    sha = hashlib.sha256(xo.__version__.encode())
+    for source in _sources:
+        sha.update(source.read_bytes())
+    for name, kernel in _kernels.items():
+        sha.update(repr((name, [(a.atype.__name__, a.pointer, a.const, a.name) for a in kernel.args])).encode())
+    return 'pyecloud_kernels_cpu_' + sha.hexdigest()[:16]
+
+
+def build_prebuilt_kernels(directory):
+    """Compile the CPU kernels into `directory` (called by setup.py at installation)."""
+    xo.ContextCpu().build_kernels(_kernels, module_name=prebuilt_module_name(),
+                                  containing_dir=directory, sources=_sources)
+
+
 def get_kernels(context):
-    """Kernels compiled for `context` (compiled on the first call)."""
+    """Kernels compiled for `context` (on the first call; prebuilt for the serial CPU context)."""
     if 'boris_step_multipole' not in context.kernels:
-        context.add_kernels(sources=_sources, kernels=_kernels)
+        module_name = prebuilt_module_name()
+        here = Path(__file__).parent
+        if (isinstance(context, xo.ContextCpu) and not context.openmp_enabled
+                and not xo.settings.force_kernel_compilation
+                and (here / (module_name + sysconfig.get_config_var('EXT_SUFFIX'))).exists()):
+            context.kernels.update(context.kernels_from_file(module_name, _kernels, containing_dir=here))
+        else:
+            context.add_kernels(sources=_sources, kernels=_kernels)
     return context.kernels
 
 

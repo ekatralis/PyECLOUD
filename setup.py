@@ -16,11 +16,17 @@ from setuptools import Extension, setup
 from setuptools.command.build_ext import build_ext
 from setuptools.errors import CompileError
 
+ROOT = Path(__file__).resolve().parent
+sys.path.insert(0, str(ROOT))  # the kernels of this source tree
+from PyECLOUD import kernels
+
 
 class F2PyBuildExt(build_ext):
-    """Let setuptools manage placement and editable installs of F2PY modules."""
+    """Let setuptools manage placement and editable installs of the F2PY modules and prebuilt kernels."""
 
     def build_extension(self, ext):
+        if ext is kernels_extension:
+            return kernels.build_prebuilt_kernels(Path(self.get_ext_fullpath(ext.name)).parent)
         if not all(Path(source).suffix == '.f' for source in ext.sources):
             return super().build_extension(ext)
         module_name = ext.name.rsplit('.', 1)[-1]
@@ -56,5 +62,10 @@ extensions = [
         ('errffor', 'errfff.f'),
     ]
 ]
+
+# CPU kernels compiled at installation, so that runs do not compile them (see PyECLOUD/kernels.py)
+kernels_extension = Extension('PyECLOUD.' + kernels.prebuilt_module_name(),
+                              [str(source.relative_to(ROOT)) for source in kernels._sources])
+extensions.append(kernels_extension)
 
 setup(ext_modules=extensions, cmdclass={'build_ext': F2PyBuildExt})
