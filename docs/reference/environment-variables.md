@@ -16,6 +16,10 @@ or with `export` for the whole shell session.
   - `1` runs the simulation on the GPU and any other value on the CPU, overriding `use_gpu` in
     the input files. If unset, `use_gpu` decides. PyPARIS uses only this variable
     (see [GPUs](../tutorials/parallel.md#gpus)).
+* - `PYECLOUD_NUM_THREADS`
+  - Number of CPU threads per process, or `auto` for the value of `OMP_NUM_THREADS` if set,
+    else all available cores. Unset means one thread. Ignored on the GPU
+    (see [CPU threads](../tutorials/parallel.md#cpu-threads)).
 ```
 
 ## CUDA

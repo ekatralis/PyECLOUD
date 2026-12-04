@@ -4,6 +4,7 @@
 # ########################################### #
 
 
+from functools import lru_cache
 import os
 import warnings
 import numpy as np
@@ -45,6 +46,29 @@ from . import input_parameters_format_specification as inp_spec
 from . import cloud_manager as cman
 from . import cross_ionization as cion
 import xobjects as xo
+
+
+@lru_cache
+def cpu_context(n_threads):
+    """CPU context with `n_threads` OpenMP threads, shared by all simulations of the process."""
+    if n_threads == 1:
+        return xo.context_default
+    print(f'Running the CPU kernels with {n_threads} OpenMP threads')
+    return xo.ContextCpu(omp_num_threads=n_threads)
+
+
+def cpu_threads():
+    """Number of CPU threads set by PYECLOUD_NUM_THREADS: 1 if unset, and for 'auto' the first
+    value of OMP_NUM_THREADS (set by HTCondor to the requested CPUs), else the usable cores."""
+    value = os.environ.get('PYECLOUD_NUM_THREADS', '1')
+    if value == 'auto':
+        value = os.environ.get('OMP_NUM_THREADS', '').split(',')[0] or (
+            len(os.sched_getaffinity(0)) if hasattr(os, 'sched_getaffinity') else os.cpu_count())
+    value = str(value).strip()
+    if not value.isdigit() or int(value) < 1:
+        raise ValueError(f"PYECLOUD_NUM_THREADS must be 'auto' or a positive integer (got {value!r})")
+    return int(value)
+
 
 def read_parameter_files(pyecl_input_folder='./', skip_beam_files=False):
     simulation_param_file = 'simulation_parameters.input'
@@ -99,7 +123,7 @@ def read_input_files_and_init_components(pyecl_input_folder='./', skip_beam=Fals
     cc = mlm.obj_from_dict(config_dict)
     if 'PYECLOUD_USE_GPU' in os.environ:
         cc.use_gpu = os.environ['PYECLOUD_USE_GPU'] == '1'
-    context = xo.ContextCupy() if cc.use_gpu else xo.context_default
+    context = xo.ContextCupy() if cc.use_gpu else cpu_context(cpu_threads())
 
     # Init beam and possibly second beams
     if not skip_beam:
