@@ -106,11 +106,12 @@ containing `pyproject.toml`), and run:
 pip install -e .
 ```
 
-Pip installs the build dependencies and compiles the native extensions. Python
-source changes take effect in subsequent runs without reinstalling. Restart
-running Python sessions or notebook kernels to load your changes. Rerun
-`pip install -e .` after changing C, Cython, or Fortran sources, or package
-dependencies.
+Pip installs the build dependencies and compiles the native extensions,
+including the CPU kernels. Python source changes take effect in subsequent runs
+without reinstalling. Restart running Python sessions or notebook kernels to
+load your changes. Rerun `pip install -e .` after changing C, Cython, or Fortran
+sources, or package dependencies. Changed C kernels are still used without
+reinstalling, but are then compiled at the start of every run.
 
 To install development test dependencies as well:
 
