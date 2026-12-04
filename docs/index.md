@@ -22,6 +22,7 @@ input parameters, outputs, and the underlying physical models.
 | `PyHEADTAIL` | Beam dynamics for coupled simulations |
 | `PyPARIS` | Serial, multiprocessing, and MPI launchers, included with PyECLOUD |
 | `PyPARIS_sim_class`, `PyPARIS_CoupledBunch_sim_class` | Configurable simulation classes, included with PyECLOUD |
+| `xobjects` | CPU and GPU kernels and sparse solvers; installed as a dependency |
 | `PyKLU` | Default sparse solver; installed as a dependency |
 | `nafflib` | Optional frequency analysis, available on PyPI |
 
@@ -57,6 +58,7 @@ batch/index
 parameters/index
 parameters/single-bunch
 reference/outputs
+reference/environment-variables
 physics
 citation
 ```

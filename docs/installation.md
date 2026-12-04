@@ -53,6 +53,37 @@ MPI execution requires a separate MPI runtime and `mpi4py`; see
 [parallel execution](tutorials/parallel.md). Local multiprocessing does not
 require these MPI dependencies.
 
+## GPU support
+
+PyECLOUD can run on NVIDIA GPUs through [CuPy](https://cupy.dev). The GPU
+kernels are compiled at run time by xobjects, so no CUDA compiler is needed.
+Install CuPy and, for the cuDSS sparse solver, `nvmath-python` in the `ecloud`
+environment:
+
+```bash
+conda install -c conda-forge cupy nvmath-python "cuda-version=12.*"
+```
+
+Choose a `cuda-version` supported by both your GPU and its driver. CUDA 13 no
+longer supports GPUs older than the Turing generation (compute capability
+below 7.5), so keep CUDA 12 for those. Without `nvmath-python`, the field
+solver falls back to the CuPy SuperLU solvers.
+
+A simulation runs on the GPU when `use_gpu = True` in
+`simulation_parameters.input`, or when the environment variable
+`PYECLOUD_USE_GPU=1` is set, which overrides the input file:
+
+```bash
+PYECLOUD_USE_GPU=1 python main.py
+```
+
+GPU mode supports the `BorisMultipole` tracker and the `ECLOUD` and
+`perfect_absorber` secondary emission models, with all chamber types and
+field solvers. Other settings are rejected with an error when the simulation
+starts. Results agree with CPU runs statistically, not bit for bit, since the
+random numbers are drawn on the GPU. For PyPARIS simulations, see
+[GPUs](tutorials/parallel.md#gpus) in the parallel execution guide.
+
 ## Editable installation from Git
 
 For development, use an editable installation so imports use the files in your

@@ -137,6 +137,20 @@ passages) given in the beam description.
     the next bunch passage. Enabled only when both are set.
 ```
 
+## GPU
+
+```{list-table}
+:header-rows: 1
+:widths: 35 65
+
+* - Parameter
+  - Description
+* - `use_gpu`
+  - *Optional, default `False`.* Run the simulation on the GPU
+    ([requirements and supported models](../installation.md#gpu-support)). The environment
+    variable `PYECLOUD_USE_GPU` overrides it when set; PyPARIS uses only the environment variable.
+```
+
 ## Space charge
 
 ```{list-table}

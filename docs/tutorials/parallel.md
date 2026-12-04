@@ -36,3 +36,43 @@ PyPARIS MPI execution does not require parallel HDF5.
 See the [mpi4py installation guide](https://mpi4py.readthedocs.io/en/stable/install.html)
 for supported installation methods.
 
+
+## GPUs
+
+PyPARIS simulations run their e-clouds on GPUs when the environment variable
+`PYECLOUD_USE_GPU=1` is set. The launcher needs the variable to place the
+processes on the GPUs before the e-clouds are built, so `use_gpu` in the
+e-cloud input files alone is not enough and raises an error. The processes are
+distributed round-robin over the GPUs visible to the job; restrict them with
+`CUDA_VISIBLE_DEVICES`.
+
+When several processes share a GPU, the
+[CUDA Multi-Process Service](https://docs.nvidia.com/deploy/mps/) (MPS) lets
+their kernels run concurrently. `PyPARIS.multiprocexec` starts a private MPS
+daemon for the run and stops it at the end; pass `--nomps` to run without it.
+If MPS cannot be started, PyPARIS prints a warning and runs without it:
+
+```bash
+PYECLOUD_USE_GPU=1 python -m PyPARIS.multiprocexec -n 8 sim_class=PyPARIS_sim_class.Simulation.Simulation
+```
+
+MPI launchers do not start MPS. To use it, start one daemon per node before
+the run and stop it afterwards, for example:
+
+```bash
+MPS_DIR=$(mktemp -d)
+export CUDA_MPS_PIPE_DIRECTORY=$MPS_DIR/pipe CUDA_MPS_LOG_DIRECTORY=$MPS_DIR/log
+nvidia-cuda-mps-control -d
+PYECLOUD_USE_GPU=1 mpiexec -n 8 python -m PyPARIS.withmpi sim_class=PyPARIS_sim_class.Simulation.Simulation
+echo quit | nvidia-cuda-mps-control
+```
+
+Keep the pipe directory on a short, node-local path: it holds Unix sockets,
+whose paths are limited to about 100 characters. To choose the GPUs, set
+`CUDA_VISIBLE_DEVICES` when starting the daemon, not for the run: processes
+using MPS see only the daemon's GPUs, and their own `CUDA_VISIBLE_DEVICES`
+would be interpreted relative to those.
+
+On a cluster, check whether the scheduler already provides MPS. If
+`CUDA_MPS_PIPE_DIRECTORY` is set when `multiprocexec` starts, it uses that
+daemon instead of starting its own.
