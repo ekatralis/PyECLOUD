@@ -9,6 +9,15 @@
 #include "xobjects/headers/common.h"
 #include "xobjects/headers/atomicadd.h"
 
+// impact_hists and emission_hists add every electron into a few shared bins, so with
+// OpenMP the threads contend on the atomic adds: run these two loops serially there.
+#ifdef XO_CONTEXT_CPU_OPENMP
+    #define VECTORIZE_OVER_HISTS(INDEX_NAME, COUNT) \
+        for (int64_t INDEX_NAME = 0; INDEX_NAME < (COUNT); INDEX_NAME++) {
+#else
+    #define VECTORIZE_OVER_HISTS(INDEX_NAME, COUNT) VECTORIZE_OVER(INDEX_NAME, COUNT)
+#endif
+
 
 // Adds a weight to a uniform 1D histogram, sharing it linearly between the two
 // closest bins (weights beyond the last bin go to the last bin, below the first are
@@ -65,7 +74,7 @@ GPUKERN void impact_hists(
     const double cos_width, const int64_t N_cos, GPUGLMEM double* cos_hist,
     const int64_t N_seg, GPUGLMEM double* nel_seg, GPUGLMEM double* energ_seg)
 {
-    VECTORIZE_OVER(p, N_imp);
+    VECTORIZE_OVER_HISTS(p, N_imp);
         const double nel_p = nel[p];
         const double E_p = E_eV[p];
 
@@ -92,7 +101,7 @@ GPUKERN void emission_hists(
     const double bias_x, const double Dx, const int64_t Nxg, GPUGLMEM double* energ_hist,
     const int64_t N_seg, GPUGLMEM double* energ_seg, GPUGLMEM double* nel_emit_seg)
 {
-    VECTORIZE_OVER(p, N_emit);
+    VECTORIZE_OVER_HISTS(p, N_emit);
         const double nel_p = nel[p];
         const double energ_p = -nel_p * E_eV[p];
 
