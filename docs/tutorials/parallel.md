@@ -59,8 +59,7 @@ runs each job on its four CPUs. With PyPARIS or MPI every process uses this
 many threads, so keep processes times threads within the available cores.
 
 The gain grows with the number of macroparticles; with a few thousand there
-is little to share between threads. With more than one thread the kernels are
-compiled when the simulation starts, and results agree with single-thread runs
+is little to share between threads. Results agree with single-thread runs
 statistically, not bit for bit, since the order of some summations varies.
 
 ## GPUs

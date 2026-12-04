@@ -159,34 +159,36 @@ _kernels = {
 }
 
 
-def prebuilt_module_name():
-    """Name of the CPU kernel module compiled at installation. It contains a hash of the
-    sources, the xobjects headers they include and the kernel signatures, so a stale module is
-    never loaded."""
+def prebuilt_module_name(openmp=False):
+    """Name of the serial or OpenMP CPU kernel module compiled at installation. It contains a
+    hash of the sources, the xobjects headers they include and the kernel signatures, so a stale
+    module is never loaded."""
     sha = hashlib.sha256()
     for source in _sources + sorted((Path(xo.__file__).parent / 'headers').glob('*.h')):
         sha.update(source.read_bytes())
     for name, kernel in _kernels.items():
         sha.update(repr((name, [(a.atype.__name__, a.pointer, a.const, a.name) for a in kernel.args])).encode())
-    return 'pyecloud_kernels_cpu_' + sha.hexdigest()[:16]
+    return ('pyecloud_kernels_omp_' if openmp else 'pyecloud_kernels_cpu_') + sha.hexdigest()[:16]
 
 
-def build_prebuilt_kernels(directory):
-    """Compile the CPU kernels into `directory` (called by setup.py at installation)."""
-    xo.ContextCpu().build_kernels(_kernels, module_name=prebuilt_module_name(),
-                                  containing_dir=directory, sources=_sources)
+def build_prebuilt_kernels(directory, openmp=False):
+    """Compile the serial or OpenMP CPU kernels into `directory` (called by setup.py at installation)."""
+    xo.ContextCpu(omp_num_threads='auto' if openmp else 0).build_kernels(
+        _kernels, module_name=prebuilt_module_name(openmp), containing_dir=directory, sources=_sources)
 
 
 def get_kernels(context):
-    """Kernels compiled for `context` (on the first call; prebuilt for the serial CPU context)."""
+    """Kernels compiled for `context` (on the first call; prebuilt for CPU contexts)."""
     if 'boris_step_multipole' not in context.kernels:
-        module_name = prebuilt_module_name()
+        module_name = prebuilt_module_name(getattr(context, 'openmp_enabled', False))
         here = Path(__file__).parent
-        if (isinstance(context, xo.ContextCpu) and not context.openmp_enabled
-                and not xo.settings.force_kernel_compilation
+        if (isinstance(context, xo.ContextCpu) and not xo.settings.force_kernel_compilation
                 and (here / (module_name + sysconfig.get_config_var('EXT_SUFFIX'))).exists()):
-            context.kernels.update(context.kernels_from_file(module_name, _kernels, containing_dir=here))
-        else:
+            try:
+                context.kernels.update(context.kernels_from_file(module_name, _kernels, containing_dir=here))
+            except ImportError:  # e.g. its OpenMP library moved with the environment
+                pass
+        if 'boris_step_multipole' not in context.kernels:
             context.add_kernels(sources=_sources, kernels=_kernels)
     return context.kernels
 
